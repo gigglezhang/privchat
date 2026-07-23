@@ -10,7 +10,7 @@ cd "$ROOT"
 
 # 镜像清单（与 docker-compose.intranet.yml 严格一致）
 PG_TAG="postgres:16-alpine"
-MINIO_TAG="minio/minio:RELEASE.2025-10-15T17-29-55Z"
+MINIO_TAG="minio/minio:RELEASE.2025-09-07T16-13-09Z"
 MC_TAG="minio/mc:RELEASE.2025-08-13T08-35-41Z"
 APP_TAG="snapchat-app:latest"
 

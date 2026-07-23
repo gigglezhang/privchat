@@ -12,9 +12,11 @@
   | 镜像 | tag |
   |---|---|
   | postgres | `16-alpine` |
-  | minio/minio | `RELEASE.2025-10-15T17-29-55Z` |
+  | minio/minio | `RELEASE.2025-09-07T16-13-09Z` |
   | minio/mc | `RELEASE.2025-08-13T08-35-41Z` |
   | app | `snapchat-app:latest`（本地构建） |
+
+> 注：minio/minio 不用最新的 `RELEASE.2025-10-15`，那个是安全事件版本，官方未在 Docker Hub 发布预构建镜像（release 说明要求自行 build 源码），故用上一个已发布镜像 `RELEASE.2025-09-07T16-13-09Z`。
 
 > 为什么不能直接在内网机构建？`Dockerfile` 构建过程要联网（`pnpm install` 走 npmmirror、`apk` 走阿里云、`next build`、`prisma generate`）。内网无公网，build 会失败。所以必须在外网机 build 成最终镜像，只把最终镜像传进内网。
 
