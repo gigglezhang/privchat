@@ -1,0 +1,36 @@
+---
+name: snapchat-ui
+description: 前端组件结构与样式约定：ChatApp/ChatWindow/MessageBubble/MessageInput 职责划分、Tailwind + cn()、lib/types.ts 共享类型、中文文案、ESLint 常见错误规避。当用户提到组件、UI、样式、新页面、前端、气泡、输入框时使用。
+---
+
+# SnapChat 前端约定
+
+## 组件结构（components/）
+- **ChatApp.tsx**（"use client"，顶层）：会话列表状态、在线状态 Set、socket 全局事件（message:new 更新列表/未读数、presence、recalled 同步列表预览）。布局 = 左侧 320px 会话栏 + 右侧聊天区。持有 activeId，选中时清零该会话 unreadCount。
+- **ConversationList.tsx**：纯展示。预览规则：撤回 > [图片]/[文件]/[语音] > 文本；群聊非本人消息加 `名字: ` 前缀。未读角标 99+ 封顶。
+- **ChatWindow.tsx**（最重）：消息加载（cursor 分页）、socket 事件（message:new 追加、typing、read:update、recalled）、发送/撤回/回复、已读回执（lastOwnId + readByAll）、搜索（searchQ 走 API）。`key={active.id}` 由父组件传入以在切换会话时重置状态。
+- **MessageBubble.tsx**：气泡 + hover 显示 回复/撤回 按钮 + MessageContent 按 type 渲染（img/audio/文件卡片/文本）。
+- **MessageInput.tsx**：textarea（Enter 发送/Shift+Enter 换行/输入法 isComposing 保护）、typing 事件（1.5s 防抖）、附件上传、MediaRecorder 录音。
+- **NewChatDialog.tsx**：搜索用户（300ms 防抖）、单选=dm 多选=group。
+
+## 样式
+- Tailwind 4，工具函数 `cn()`（`lib/utils.ts`，clsx + tailwind-merge）。
+- 配色：自己气泡 `bg-blue-600 text-white rounded-br-sm`，对方 `bg-white border rounded-bl-sm`；在线点 `bg-green-500`；未读 `bg-red-500`。
+- 消息容器最大宽度 `max-w-[65%]`；滚动容器 `flex-1 overflow-y-auto`。
+- UI 文案一律中文。
+
+## 共享类型
+`lib/types.ts`：UserLite / AttachmentDTO / MessageDTO / ConversationDTO。新增字段时先改这里。MessageDTO 有可选 `pending`（乐观更新标记）。
+
+## 滚动与状态细节（ChatWindow）
+- `stickBottom` ref 记录是否贴底：新消息到达时仅当贴底才 `scrollToBottom`。
+- 加载更早消息：记录 scrollHeight，prepend 后恢复 `scrollTop = 新scrollHeight - 旧scrollHeight`。
+- `onScroll`：`scrollTop < 60` 触发 loadOlder。
+
+## ESLint 常见错误（本项目踩过，写代码时直接规避）
+1. **禁止 `any`**（`@typescript-eslint/no-explicit-any`）：socket ack 回调参数写明类型，如 `(res: { message?: MessageDTO; error?: string })`；Prisma where 用 `Prisma.MessageWhereInput`。
+2. **render 中禁止非纯函数**（如 `Date.now()`）：撤回时限判断放 `onMouseEnter` 等事件 handler 里 setState。
+3. **effect 中同步 setState 报错**：异步 fetch 包一层或 `setTimeout(...,0)`。
+4. **refs 不能在 render 读写**：`useSocketEvent` 里 `ref.current = handler` 必须放在 `useEffect` 中。
+5. 未使用变量是 warning，及时清理 import。
+- 验证：`pnpm tsc --noEmit && pnpm lint`。
