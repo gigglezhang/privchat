@@ -15,7 +15,9 @@ description: 前端组件结构与样式约定：ChatApp/ChatWindow/MessageBubbl
 
 ## 样式
 - Tailwind 4，工具函数 `cn()`（`lib/utils.ts`，clsx + tailwind-merge）。
-- 配色：自己气泡 `bg-blue-600 text-white rounded-br-sm`，对方 `bg-white border rounded-bl-sm`；在线点 `bg-green-500`；未读 `bg-red-500`。
+- **具体配色/暗色/图标/控件/动画规范见 snapchat-style skill**，写 UI 前先加载它。
+- 图标一律 lucide-react；字母头像用 components/Avatar.tsx；图片预览用 components/Lightbox.tsx。
+- 每个组件必须同时写亮/暗两套类（`dark:` 变体，class 模式）。
 - 消息容器最大宽度 `max-w-[65%]`；滚动容器 `flex-1 overflow-y-auto`。
 - UI 文案一律中文。
 

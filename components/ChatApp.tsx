@@ -2,31 +2,78 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { signOut } from "next-auth/react";
+import { MessageSquarePlus, UserPlus, LogOut, Moon, Sun, MessagesSquare } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
+import { useDarkMode } from "@/lib/useDarkMode";
 import type { ConversationDTO, MessageDTO, UserLite } from "@/lib/types";
 import ConversationList from "@/components/ConversationList";
 import ChatWindow from "@/components/ChatWindow";
 import NewChatDialog from "@/components/NewChatDialog";
+import FriendRequestsDialog from "@/components/FriendRequestsDialog";
+import Avatar from "@/components/Avatar";
 
 export default function ChatApp({ me }: { me: UserLite }) {
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [showNewChat, setShowNewChat] = useState(false);
+  const [showFriendRequests, setShowFriendRequests] = useState(false);
+  const [requestCount, setRequestCount] = useState(0);
+  const { dark, toggle } = useDarkMode();
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/conversations");
     if (res.ok) {
       const data = await res.json();
       setConversations(data.conversations);
+      const socket = getSocket();
+      for (const c of data.conversations as ConversationDTO[]) {
+        socket.emit("conv:join", { conversationId: c.id });
+      }
+    }
+  }, []);
+
+  const refreshRequests = useCallback(async () => {
+    const res = await fetch("/api/friends/requests");
+    if (res.ok) {
+      const data = await res.json();
+      setRequestCount(data.received.length);
     }
   }, []);
 
   useEffect(() => {
     getSocket();
-    const t = setTimeout(() => void refresh(), 0);
+    const t = setTimeout(() => {
+      void refresh();
+      void refreshRequests();
+    }, 0);
     return () => clearTimeout(t);
-  }, [refresh]);
+  }, [refresh, refreshRequests]);
+
+  useSocketEvent("friend:request:new", () => {
+    void refreshRequests();
+  });
+
+  useSocketEvent("conv:added", () => {
+    void refresh();
+  });
+
+  useSocketEvent("conv:updated", () => {
+    void refresh();
+  });
+
+  useSocketEvent("conv:removed", ({ conversationId }: { conversationId: string }) => {
+    setActiveId((prev) => (prev === conversationId ? null : prev));
+    void refresh();
+  });
+
+  useSocketEvent("group:invite:new", () => {
+    void refresh();
+  });
+
+  useSocketEvent("group:invite:resolved", () => {
+    void refresh();
+  });
 
   useSocketEvent("presence:list", (ids: string[]) => setOnline(new Set(ids)));
   useSocketEvent("presence:update", ({ userId, online: on }: { userId: string; online: boolean }) => {
@@ -73,7 +120,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
 
   function handleSelect(id: string) {
     setActiveId(id);
-    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)));
+    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0, hasMention: false } : c)));
   }
 
   async function handleCreated(id: string) {
@@ -83,24 +130,46 @@ export default function ChatApp({ me }: { me: UserLite }) {
   }
 
   return (
-    <div className="flex h-screen bg-zinc-100">
-      <aside className="w-80 shrink-0 flex flex-col border-r bg-white">
-        <header className="flex items-center justify-between px-4 py-3 border-b">
+    <div className="flex h-screen bg-zinc-100 dark:bg-zinc-950">
+      <aside className="w-80 shrink-0 flex flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
           <div className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded-full bg-blue-500 text-white flex items-center justify-center text-sm font-medium">
-              {me.name.slice(0, 1)}
-            </div>
-            <span className="font-medium">{me.name}</span>
+            <Avatar name={me.name} size="sm" />
+            <span className="font-medium text-zinc-900 dark:text-zinc-100">{me.name}</span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setShowFriendRequests(true)}
+              title="好友请求"
+              className="relative rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              <UserPlus className="h-4.5 w-4.5" />
+              {requestCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-medium text-white">
+                  {requestCount}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => setShowNewChat(true)}
-              className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700"
+              title="新聊天"
+              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
             >
-              + 新聊天
+              <MessageSquarePlus className="h-4.5 w-4.5" />
             </button>
-            <button onClick={() => signOut({ callbackUrl: "/login" })} className="text-sm text-zinc-400 hover:text-zinc-600">
-              退出
+            <button
+              onClick={toggle}
+              title={dark ? "切换到浅色模式" : "切换到深色模式"}
+              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              {dark ? <Sun className="h-4.5 w-4.5" /> : <Moon className="h-4.5 w-4.5" />}
+            </button>
+            <button
+              onClick={() => signOut({ callbackUrl: "/login" })}
+              title="退出登录"
+              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-red-500 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800"
+            >
+              <LogOut className="h-4.5 w-4.5" />
             </button>
           </div>
         </header>
@@ -115,13 +184,21 @@ export default function ChatApp({ me }: { me: UserLite }) {
 
       <main className="flex-1 flex flex-col min-w-0">
         {active ? (
-          <ChatWindow key={active.id} conversation={active} me={me} online={online} onReadSent={() => {}} />
+          <ChatWindow key={active.id} conversation={active} me={me} online={online} onReadSent={() => {}} onChanged={refresh} />
         ) : (
-          <div className="flex-1 flex items-center justify-center text-zinc-400">选择或创建一个会话开始聊天</div>
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-zinc-400 dark:text-zinc-500">
+            <div className="rounded-3xl bg-zinc-200/60 p-6 dark:bg-zinc-800/60">
+              <MessagesSquare className="h-12 w-12" />
+            </div>
+            <p className="text-sm">选择或创建一个会话开始聊天</p>
+          </div>
         )}
       </main>
 
       {showNewChat && <NewChatDialog onClose={() => setShowNewChat(false)} onCreated={handleCreated} />}
+      {showFriendRequests && (
+        <FriendRequestsDialog onClose={() => setShowFriendRequests(false)} onChanged={refreshRequests} />
+      )}
     </div>
   );
 }

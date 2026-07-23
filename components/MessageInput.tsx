@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Paperclip, Mic, Square, SendHorizontal, X } from "lucide-react";
 import { getSocket } from "@/lib/socket";
 import type { AttachmentDTO, MessageDTO } from "@/lib/types";
+import Avatar from "@/components/Avatar";
 
 function base64ToFile(b64: string, fileName: string): File {
   const bin = atob(b64);
@@ -40,16 +42,22 @@ function imageSize(file: File): Promise<{ width: number; height: number } | null
 
 export default function MessageInput({
   conversationId,
+  members,
+  meId,
   replyTo,
   onCancelReply,
   onSend,
 }: {
   conversationId: string;
+  members?: { userId: string; user: { id: string; name: string } }[];
+  meId?: string;
   replyTo: MessageDTO | null;
   onCancelReply: () => void;
-  onSend: (payload: { type: string; content: string; attachments?: AttachmentDTO[] }) => void;
+  onSend: (payload: { type: string; content: string; attachments?: AttachmentDTO[]; mentionIds?: string[] }) => void;
 }) {
   const [value, setValue] = useState("");
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [pendingShot, setPendingShot] = useState<{ file: File; preview: string } | null>(null);
@@ -88,10 +96,36 @@ export default function MessageInput({
   }
 
   function onChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
-    setValue(e.target.value);
+    const v = e.target.value;
+    setValue(v);
+    if (members && members.length > 0) {
+      const uptoCursor = v.slice(0, e.target.selectionStart ?? v.length);
+      const match = uptoCursor.match(/@([^\s@]{0,20})$/);
+      setMentionQuery(match ? match[1] : null);
+    }
     if (!isTypingSent.current) emitTyping(true);
     if (typingTimer.current) clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => emitTyping(false), 1500);
+  }
+
+  function pickMention(name: string) {
+    const el = textareaRef.current;
+    const cursor = el?.selectionStart ?? value.length;
+    const uptoCursor = value.slice(0, cursor);
+    const replaced = uptoCursor.replace(/@[^\s@]{0,20}$/, `@${name} `);
+    setValue(replaced + value.slice(cursor));
+    setMentionQuery(null);
+    el?.focus();
+  }
+
+  const mentionCandidates =
+    mentionQuery !== null && members
+      ? members.filter((m) => m.userId !== meId && m.user.name.toLowerCase().includes(mentionQuery.toLowerCase())).slice(0, 6)
+      : [];
+
+  function extractMentionIds(content: string): string[] {
+    if (!members) return [];
+    return members.filter((m) => m.userId !== meId && content.includes(`@${m.user.name}`)).map((m) => m.userId);
   }
 
   function clearPendingShot() {
@@ -121,12 +155,17 @@ export default function MessageInput({
     }
     const content = value.trim();
     if (!content) return;
-    onSend({ type: "text", content });
+    onSend({ type: "text", content, mentionIds: extractMentionIds(content) });
     setValue("");
+    setMentionQuery(null);
     if (isTypingSent.current) emitTyping(false);
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape" && mentionQuery !== null) {
+      setMentionQuery(null);
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void submit();
@@ -197,57 +236,92 @@ export default function MessageInput({
   }
 
   return (
-    <div className="border-t bg-white">
+    <div className="border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
       {replyTo && (
-        <div className="flex items-center justify-between border-b px-4 py-2 text-sm text-zinc-500">
+        <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2 text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
           <span className="truncate">
             引用 {replyTo.sender.name}：{replyTo.type === "text" ? replyTo.content : `[${replyTo.type}]`}
           </span>
-          <button onClick={onCancelReply} className="ml-2 text-zinc-400 hover:text-zinc-600">✕</button>
+          <button
+            onClick={onCancelReply}
+            className="ml-2 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
       {pendingShot && (
-        <div className="flex items-center justify-between border-b px-4 py-2">
-          <div className="flex items-center gap-2 text-sm text-zinc-500">
+        <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">
+          <div className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={pendingShot.preview} alt="截图预览" className="h-12 rounded border" />
+            <img src={pendingShot.preview} alt="截图预览" className="h-12 rounded border border-zinc-200 dark:border-zinc-700" />
             <span>截图预览，Enter 或点击发送</span>
           </div>
-          <button onClick={clearPendingShot} className="ml-2 text-zinc-400 hover:text-zinc-600">✕</button>
+          <button
+            onClick={clearPendingShot}
+            className="ml-2 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
-      <div className="flex items-end gap-2 px-4 py-3">
+      <div className="relative flex items-end gap-2 px-4 py-3">
+        {mentionCandidates.length > 0 && (
+          <div className="absolute bottom-full left-4 mb-1 w-56 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg animate-zoom-in dark:border-zinc-700 dark:bg-zinc-800">
+            {mentionCandidates.map((m) => (
+              <button
+                key={m.userId}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pickMention(m.user.name);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-zinc-900 transition-colors hover:bg-zinc-50 dark:text-zinc-100 dark:hover:bg-zinc-700"
+              >
+                <Avatar name={m.user.name} size="xs" />
+                <span className="truncate">{m.user.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <input ref={fileRef} type="file" multiple className="hidden" onChange={onPickFile} />
-        <button
-          onClick={() => fileRef.current?.click()}
-          disabled={uploading || recording}
-          title="发送图片或文件"
-          className="rounded-xl border px-3 py-2 text-zinc-500 hover:bg-zinc-50 disabled:opacity-40"
-        >
-          📎
-        </button>
-        <button
-          onClick={toggleRecording}
-          disabled={uploading}
-          title={recording ? "停止并发送" : "录制语音"}
-          className={`rounded-xl border px-3 py-2 hover:bg-zinc-50 disabled:opacity-40 ${recording ? "text-red-500 border-red-300 animate-pulse" : "text-zinc-500"}`}
-        >
-          {recording ? "■ 停止" : "🎤"}
-        </button>
-        <textarea
-          value={value}
-          onChange={onChange}
-          onKeyDown={onKeyDown}
-          rows={1}
-          placeholder={uploading ? "上传中…" : "输入消息，Enter 发送，Shift+Enter 换行"}
-          className="flex-1 resize-none rounded-xl border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 max-h-32"
-        />
+        <div className="flex flex-1 items-end gap-1 rounded-2xl border border-zinc-300 bg-white px-2 py-1.5 transition-shadow focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800">
+          <button
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading || recording}
+            title="发送图片或文件"
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-zinc-300"
+          >
+            <Paperclip className="h-4.5 w-4.5" />
+          </button>
+          <button
+            onClick={toggleRecording}
+            disabled={uploading}
+            title={recording ? "停止并发送" : "录制语音"}
+            className={
+              recording
+                ? "rounded-lg p-1.5 text-red-500 animate-pulse"
+                : "rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-zinc-300"
+            }
+          >
+            {recording ? <Square className="h-4.5 w-4.5" /> : <Mic className="h-4.5 w-4.5" />}
+          </button>
+          <textarea
+            ref={textareaRef}
+            value={value}
+            onChange={onChange}
+            onKeyDown={onKeyDown}
+            rows={1}
+            placeholder={uploading ? "上传中…" : recording ? "录音中，点击 ■ 发送…" : "输入消息，Enter 发送，Shift+Enter 换行"}
+            className="max-h-32 flex-1 resize-none bg-transparent px-1 py-1 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          />
+        </div>
         <button
           onClick={() => void submit()}
           disabled={(!value.trim() && !pendingShot) || uploading}
-          className="rounded-xl bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:opacity-40"
+          title="发送"
+          className="rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 p-2.5 text-white shadow-sm transition-all hover:from-blue-600 hover:to-indigo-700 active:scale-95 disabled:opacity-40"
         >
-          发送
+          <SendHorizontal className="h-4.5 w-4.5" />
         </button>
       </div>
     </div>

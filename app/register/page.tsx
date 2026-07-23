@@ -34,16 +34,16 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-100">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-8 shadow">
-        <h1 className="text-xl font-semibold text-center">注册</h1>
+    <div className="flex min-h-screen items-center justify-center bg-zinc-100 dark:bg-zinc-950">
+      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-8 shadow-xl dark:bg-zinc-900">
+        <h1 className="text-xl font-semibold text-center text-zinc-900 dark:text-zinc-100">注册</h1>
         {error && <p className="text-sm text-red-500 text-center">{error}</p>}
         <input
           required
           placeholder="昵称"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-zinc-900 outline-none transition-shadow focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100"
         />
         <input
           type="email"
@@ -51,7 +51,7 @@ export default function RegisterPage() {
           placeholder="邮箱"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-zinc-900 outline-none transition-shadow focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100"
         />
         <input
           type="password"
@@ -60,17 +60,17 @@ export default function RegisterPage() {
           placeholder="密码（至少 6 位）"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+          className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-zinc-900 outline-none transition-shadow focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100"
         />
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-blue-600 py-2 text-white hover:bg-blue-700 disabled:opacity-50"
+          className="w-full rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 py-2 text-white transition-all hover:from-blue-600 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-50"
         >
           {loading ? "注册中…" : "注册"}
         </button>
-        <p className="text-center text-sm text-zinc-500">
-          已有账号？<Link href="/login" className="text-blue-600">登录</Link>
+        <p className="text-center text-sm text-zinc-500 dark:text-zinc-400">
+          已有账号？<Link href="/login" className="text-blue-600 dark:text-blue-400">登录</Link>
         </p>
       </form>
     </div>
