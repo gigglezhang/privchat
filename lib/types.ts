@@ -22,9 +22,10 @@ export type MessageDTO = {
   id: string;
   conversationId: string;
   senderId: string;
-  type: "text" | "image" | "file" | "audio";
+  type: "text" | "image" | "file" | "audio" | "system";
   content: string;
   replyToId: string | null;
+  mentionIds: string[];
   recalledAt: string | null;
   createdAt: string;
   sender: UserLite;
@@ -39,14 +40,37 @@ export type MessageDTO = {
   pending?: boolean;
 };
 
+export type GroupInviteDTO = {
+  id: string;
+  inviter: UserLite;
+  invitee: UserLite;
+  createdAt: string;
+};
+
 export type ConversationDTO = {
   id: string;
   type: "dm" | "group";
   name: string | null;
   avatarUrl: string | null;
+  announcement: string | null;
   peer: UserLite | null;
   members: { userId: string; role: string; lastReadAt: string; user: UserLite }[];
   lastMessage: (MessageDTO & { sender: { id: string; name: string } }) | null;
   unreadCount: number;
+  hasMention: boolean;
+  pendingInvites?: GroupInviteDTO[];
   updatedAt: string;
+};
+
+export type FriendRelation = "none" | "friend" | "pending_sent" | "pending_received";
+
+export type SearchUser = UserLite & {
+  relation: FriendRelation;
+  requestId: string | null;
+};
+
+export type FriendRequestDTO = {
+  id: string;
+  user: UserLite;
+  createdAt: string;
 };

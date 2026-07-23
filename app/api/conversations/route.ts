@@ -28,23 +28,49 @@ export async function GET() {
     orderBy: { conversation: { updatedAt: "desc" } },
   });
 
+  const ownedGroupIds = memberships
+    .filter((m) => m.conversation.type === "group" && m.role === "owner")
+    .map((m) => m.conversationId);
+  const pendingInviteRows = ownedGroupIds.length
+    ? await prisma.groupInvite.findMany({
+        where: { conversationId: { in: ownedGroupIds } },
+        include: {
+          inviter: { select: { id: true, name: true, email: true, avatarUrl: true, lastSeenAt: true } },
+          invitee: { select: { id: true, name: true, email: true, avatarUrl: true, lastSeenAt: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
+
   const conversations = await Promise.all(
     memberships.map(async (m) => {
       const c = m.conversation;
-      const unreadCount = await prisma.message.count({
-        where: {
-          conversationId: c.id,
-          createdAt: { gt: m.lastReadAt },
-          senderId: { not: userId },
-          recalledAt: null,
-        },
-      });
+      const [unreadCount, mentionCount] = await Promise.all([
+        prisma.message.count({
+          where: {
+            conversationId: c.id,
+            createdAt: { gt: m.lastReadAt },
+            senderId: { not: userId },
+            recalledAt: null,
+          },
+        }),
+        prisma.message.count({
+          where: {
+            conversationId: c.id,
+            createdAt: { gt: m.lastReadAt },
+            senderId: { not: userId },
+            recalledAt: null,
+            mentionIds: { has: userId },
+          },
+        }),
+      ]);
       const peer = c.type === "dm" ? c.members.find((mm) => mm.userId !== userId)?.user ?? null : null;
       return {
         id: c.id,
         type: c.type,
         name: c.type === "group" ? c.name : peer?.name ?? "未知用户",
         avatarUrl: c.type === "group" ? c.avatarUrl : peer?.avatarUrl ?? null,
+        announcement: c.announcement,
         peer,
         members: c.members.map((mm) => ({
           userId: mm.userId,
@@ -54,6 +80,13 @@ export async function GET() {
         })),
         lastMessage: c.messages[0] ?? null,
         unreadCount,
+        hasMention: mentionCount > 0,
+        pendingInvites:
+          c.type === "group" && m.role === "owner"
+            ? pendingInviteRows
+                .filter((inv) => inv.conversationId === c.id)
+                .map((inv) => ({ id: inv.id, inviter: inv.inviter, invitee: inv.invitee, createdAt: inv.createdAt }))
+            : undefined,
         updatedAt: c.updatedAt,
       };
     })
@@ -85,6 +118,11 @@ export async function POST(req: Request) {
     const existing = await prisma.conversation.findUnique({ where: { dmKey } });
     if (existing) return NextResponse.json({ id: existing.id });
 
+    const friendship = await prisma.friendship.findUnique({ where: { pairKey: dmKey } });
+    if (!friendship || friendship.status !== "accepted") {
+      return NextResponse.json({ error: "对方还不是你的好友" }, { status: 403 });
+    }
+
     const conv = await prisma.conversation.create({
       data: {
         type: "dm",
@@ -97,6 +135,15 @@ export async function POST(req: Request) {
 
   const { name, memberIds } = parsed.data;
   const ids = Array.from(new Set([meId, ...memberIds]));
+  const others = ids.filter((id) => id !== meId);
+  const pairKeys = others.map((id) => [meId, id].sort().join(":"));
+  const friendships = await prisma.friendship.findMany({
+    where: { pairKey: { in: pairKeys }, status: "accepted" },
+    select: { pairKey: true },
+  });
+  if (friendships.length !== pairKeys.length) {
+    return NextResponse.json({ error: "只能把好友拉进群聊" }, { status: 403 });
+  }
   const conv = await prisma.conversation.create({
     data: {
       type: "group",

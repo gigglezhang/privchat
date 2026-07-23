@@ -18,6 +18,26 @@ model User {
 
   memberships   ConversationMember[]
   messages      Message[]
+  friendshipsRequested Friendship[] @relation("FriendshipRequested")
+  friendshipsReceived  Friendship[] @relation("FriendshipReceived")
+  groupInvitesSent     GroupInvite[] @relation("GroupInvitesSent")
+  groupInvitesReceived GroupInvite[] @relation("GroupInvitesReceived")
+}
+
+model Friendship {
+  id          String    @id @default(cuid())
+  requesterId String
+  addresseeId String
+  status      String    @default("pending") // "pending" | "accepted"
+  pairKey     String    @unique // two userIds sorted, prevents duplicate pair in either direction
+  createdAt   DateTime  @default(now())
+  respondedAt DateTime?
+
+  requester   User @relation("FriendshipRequested", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee   User @relation("FriendshipReceived", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@index([addresseeId, status])
+  @@index([requesterId, status])
 }
 
 model Conversation {
@@ -26,12 +46,14 @@ model Conversation {
   name        String?  // group name; null for dm
   dmKey       String?  @unique // "userA:userB" sorted, enforces unique dm
   avatarUrl   String?
+  announcement String?
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   members     ConversationMember[]
   messages    Message[]
+  invites     GroupInvite[]
 }
 
 model ConversationMember {
@@ -53,9 +75,10 @@ model Message {
   id              String    @id @default(cuid())
   conversationId  String
   senderId        String
-  type            String    @default("text") // "text" | "image" | "file" | "audio"
+  type            String    @default("text") // "text" | "image" | "file" | "audio" | "system"
   content         String    @default("")
   replyToId       String?
+  mentionIds      String[]
   recalledAt      DateTime?
   createdAt       DateTime  @default(now())
 
@@ -66,6 +89,21 @@ model Message {
   attachments     Attachment[]
 
   @@index([conversationId, createdAt])
+}
+
+model GroupInvite {
+  id             String   @id @default(cuid())
+  conversationId String
+  inviterId      String
+  inviteeId      String
+  createdAt      DateTime @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  inviter        User @relation("GroupInvitesSent", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee        User @relation("GroupInvitesReceived", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, inviteeId])
+  @@index([inviterId])
 }
 
 model Attachment {

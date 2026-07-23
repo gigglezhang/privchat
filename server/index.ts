@@ -75,13 +75,23 @@ app.prepare().then(() => {
 
     socket.on("message:send", async (payload, ack) => {
       try {
-        const { conversationId, type = "text", content = "", replyToId, attachments = [] } = payload ?? {};
+        const { conversationId, type = "text", content = "", replyToId, attachments = [], mentionIds = [] } = payload ?? {};
         if (!conversationId) return ack?.({ error: "missing conversationId" });
 
         const member = await prisma.conversationMember.findUnique({
           where: { conversationId_userId: { conversationId, userId } },
         });
         if (!member) return ack?.({ error: "not a member" });
+
+        let validMentionIds: string[] = [];
+        if (Array.isArray(mentionIds) && mentionIds.length > 0) {
+          const members = await prisma.conversationMember.findMany({
+            where: { conversationId },
+            select: { userId: true },
+          });
+          const memberIds = new Set(members.map((m) => m.userId));
+          validMentionIds = mentionIds.filter((id: unknown) => typeof id === "string" && id !== userId && memberIds.has(id));
+        }
 
         const message = await prisma.message.create({
           data: {
@@ -90,6 +100,7 @@ app.prepare().then(() => {
             type,
             content,
             replyToId: replyToId ?? null,
+            mentionIds: validMentionIds,
             attachments: {
               create: attachments.map((a: {
                 fileName: string;
@@ -166,6 +177,374 @@ app.prepare().then(() => {
         data: { lastReadAt: new Date() },
       });
       socket.to(`conv:${conversationId}`).emit("read:update", { conversationId, userId, lastReadAt: new Date().toISOString() });
+    });
+
+    socket.on("friend:request", async (payload, ack) => {
+      try {
+        const { toUserId } = payload ?? {};
+        if (!toUserId || toUserId === userId) return ack?.({ error: "invalid target" });
+        const target = await prisma.user.findUnique({
+          where: { id: toUserId },
+          select: { id: true, name: true, avatarUrl: true },
+        });
+        if (!target) return ack?.({ error: "用户不存在" });
+
+        const pairKey = [userId, toUserId].sort().join(":");
+        const existing = await prisma.friendship.findUnique({ where: { pairKey } });
+
+        if (existing?.status === "accepted") return ack?.({ error: "已经是好友了" });
+
+        if (existing?.status === "pending" && existing.requesterId === userId) {
+          return ack?.({ error: "请求已发送，等待对方处理" });
+        }
+
+        if (existing?.status === "pending" && existing.addresseeId === userId) {
+          const updated = await prisma.friendship.update({
+            where: { id: existing.id },
+            data: { status: "accepted", respondedAt: new Date() },
+          });
+          const me = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, name: true, avatarUrl: true },
+          });
+          io.to(`user:${toUserId}`).emit("friend:accepted", { user: me });
+          io.to(`user:${userId}`).emit("friend:accepted", { user: target });
+          return ack?.({ autoAccepted: true, friendshipId: updated.id });
+        }
+
+        const request = await prisma.friendship.create({
+          data: { requesterId: userId, addresseeId: toUserId, pairKey },
+          include: { requester: { select: { id: true, name: true, avatarUrl: true } } },
+        });
+        io.to(`user:${toUserId}`).emit("friend:request:new", {
+          id: request.id,
+          user: request.requester,
+          createdAt: request.createdAt.toISOString(),
+        });
+        ack?.({ request: { id: request.id } });
+      } catch {
+        ack?.({ error: "request failed" });
+      }
+    });
+
+    socket.on("friend:respond", async (payload, ack) => {
+      try {
+        const { requestId, action } = payload ?? {};
+        if (!requestId || (action !== "accept" && action !== "decline")) return ack?.({ error: "invalid" });
+        const request = await prisma.friendship.findUnique({ where: { id: requestId } });
+        if (!request || request.status !== "pending" || request.addresseeId !== userId) {
+          return ack?.({ error: "请求不存在或已处理" });
+        }
+
+        if (action === "accept") {
+          await prisma.friendship.update({
+            where: { id: request.id },
+            data: { status: "accepted", respondedAt: new Date() },
+          });
+          const me = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { id: true, name: true, avatarUrl: true },
+          });
+          const requester = await prisma.user.findUnique({
+            where: { id: request.requesterId },
+            select: { id: true, name: true, avatarUrl: true },
+          });
+          io.to(`user:${request.requesterId}`).emit("friend:accepted", { user: me });
+          io.to(`user:${userId}`).emit("friend:accepted", { user: requester });
+        } else {
+          await prisma.friendship.delete({ where: { id: request.id } });
+          io.to(`user:${request.requesterId}`).emit("friend:declined", { userId });
+        }
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "respond failed" });
+      }
+    });
+
+    socket.on("friend:remove", async (payload, ack) => {
+      try {
+        const { userId: friendId } = payload ?? {};
+        if (!friendId) return ack?.({ error: "invalid" });
+        const pairKey = [userId, friendId].sort().join(":");
+        const existing = await prisma.friendship.findUnique({ where: { pairKey } });
+        if (!existing || existing.status !== "accepted") return ack?.({ error: "不是好友" });
+        await prisma.friendship.delete({ where: { id: existing.id } });
+        io.to(`user:${friendId}`).emit("friend:removed", { userId });
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "remove failed" });
+      }
+    });
+
+    async function emitSystemMessage(conversationId: string, content: string) {
+      const message = await prisma.message.create({
+        data: { conversationId, senderId: userId, type: "system", content },
+        include: {
+          sender: { select: { id: true, name: true, avatarUrl: true } },
+          attachments: true,
+        },
+      });
+      await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+      io.to(`conv:${conversationId}`).emit("message:new", message);
+    }
+
+    function joinConvRoom(targetUserId: string, conversationId: string) {
+      io.in(`user:${targetUserId}`).socketsJoin(`conv:${conversationId}`);
+    }
+
+    function leaveConvRoom(targetUserId: string, conversationId: string) {
+      io.in(`user:${targetUserId}`).socketsLeave(`conv:${conversationId}`);
+    }
+
+    socket.on("group:invite", async (payload, ack) => {
+      try {
+        const { conversationId, inviteeId } = payload ?? {};
+        if (!conversationId || !inviteeId) return ack?.({ error: "invalid" });
+
+        const conv = await prisma.conversation.findUnique({
+          where: { id: conversationId },
+          include: { members: true },
+        });
+        if (!conv || conv.type !== "group") return ack?.({ error: "群聊不存在" });
+        const meMember = conv.members.find((m) => m.userId === userId);
+        if (!meMember) return ack?.({ error: "not a member" });
+        if (conv.members.some((m) => m.userId === inviteeId)) return ack?.({ error: "对方已在群里" });
+
+        const invitee = await prisma.user.findUnique({
+          where: { id: inviteeId },
+          select: { id: true, name: true, avatarUrl: true },
+        });
+        if (!invitee) return ack?.({ error: "用户不存在" });
+
+        const pairKey = [userId, inviteeId].sort().join(":");
+        const friendship = await prisma.friendship.findUnique({ where: { pairKey } });
+        if (!friendship || friendship.status !== "accepted") return ack?.({ error: "只能邀请好友入群" });
+
+        const me = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { id: true, name: true, avatarUrl: true },
+        });
+
+        if (meMember.role === "owner") {
+          await prisma.conversationMember.create({ data: { conversationId, userId: inviteeId } });
+          joinConvRoom(inviteeId, conversationId);
+          await emitSystemMessage(conversationId, `${me!.name} 邀请 ${invitee.name} 加入了群聊`);
+          io.to(`conv:${conversationId}`).emit("conv:updated", { conversationId });
+          io.to(`user:${inviteeId}`).emit("conv:added", { conversationId });
+          return ack?.({ added: true });
+        }
+
+        const existing = await prisma.groupInvite.findUnique({
+          where: { conversationId_inviteeId: { conversationId, inviteeId } },
+        });
+        if (existing) return ack?.({ error: "已有人邀请过对方，等待群主处理" });
+
+        const invite = await prisma.groupInvite.create({
+          data: { conversationId, inviterId: userId, inviteeId },
+        });
+        const owner = conv.members.find((m) => m.role === "owner");
+        if (owner) {
+          io.to(`user:${owner.userId}`).emit("group:invite:new", {
+            id: invite.id,
+            conversationId,
+            groupName: conv.name,
+            inviter: me,
+            invitee,
+            createdAt: invite.createdAt.toISOString(),
+          });
+        }
+        ack?.({ pending: true });
+      } catch {
+        ack?.({ error: "invite failed" });
+      }
+    });
+
+    socket.on("group:invite:respond", async (payload, ack) => {
+      try {
+        const { inviteId, action } = payload ?? {};
+        if (!inviteId || (action !== "approve" && action !== "decline")) return ack?.({ error: "invalid" });
+
+        const invite = await prisma.groupInvite.findUnique({
+          where: { id: inviteId },
+          include: {
+            inviter: { select: { id: true, name: true, avatarUrl: true } },
+            invitee: { select: { id: true, name: true, avatarUrl: true } },
+          },
+        });
+        if (!invite) return ack?.({ error: "邀请不存在或已处理" });
+
+        const ownerMember = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: invite.conversationId, userId } },
+        });
+        if (!ownerMember || ownerMember.role !== "owner") return ack?.({ error: "只有群主能处理邀请" });
+
+        await prisma.groupInvite.delete({ where: { id: invite.id } });
+
+        if (action === "approve") {
+          const already = await prisma.conversationMember.findUnique({
+            where: { conversationId_userId: { conversationId: invite.conversationId, userId: invite.inviteeId } },
+          });
+          if (!already) {
+            await prisma.conversationMember.create({
+              data: { conversationId: invite.conversationId, userId: invite.inviteeId },
+            });
+            joinConvRoom(invite.inviteeId, invite.conversationId);
+            await emitSystemMessage(invite.conversationId, `${invite.inviter.name} 邀请 ${invite.invitee.name} 加入了群聊`);
+            io.to(`conv:${invite.conversationId}`).emit("conv:updated", { conversationId: invite.conversationId });
+            io.to(`user:${invite.inviteeId}`).emit("conv:added", { conversationId: invite.conversationId });
+          }
+        }
+        io.to(`user:${invite.inviterId}`).emit("group:invite:resolved", {
+          conversationId: invite.conversationId,
+          inviteeId: invite.inviteeId,
+          action,
+        });
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "respond failed" });
+      }
+    });
+
+    socket.on("group:member:remove", async (payload, ack) => {
+      try {
+        const { conversationId, userId: targetId } = payload ?? {};
+        if (!conversationId || !targetId || targetId === userId) return ack?.({ error: "invalid" });
+
+        const [meMember, targetMember] = await Promise.all([
+          prisma.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId } } }),
+          prisma.conversationMember.findUnique({ where: { conversationId_userId: { conversationId, userId: targetId } } }),
+        ]);
+        if (!meMember || meMember.role !== "owner") return ack?.({ error: "只有群主能移出成员" });
+        if (!targetMember) return ack?.({ error: "对方不在群里" });
+
+        await prisma.conversationMember.delete({ where: { id: targetMember.id } });
+        leaveConvRoom(targetId, conversationId);
+
+        const [me, target] = await Promise.all([
+          prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+          prisma.user.findUnique({ where: { id: targetId }, select: { name: true } }),
+        ]);
+        await emitSystemMessage(conversationId, `${me!.name} 将 ${target!.name} 移出了群聊`);
+        io.to(`conv:${conversationId}`).emit("conv:updated", { conversationId });
+        io.to(`user:${targetId}`).emit("conv:removed", { conversationId });
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "remove failed" });
+      }
+    });
+
+    socket.on("group:leave", async (payload, ack) => {
+      try {
+        const { conversationId } = payload ?? {};
+        if (!conversationId) return ack?.({ error: "invalid" });
+
+        const conv = await prisma.conversation.findUnique({
+          where: { id: conversationId },
+          include: { members: { orderBy: { joinedAt: "asc" } } },
+        });
+        const meMember = conv?.members.find((m) => m.userId === userId);
+        if (!conv || conv.type !== "group" || !meMember) return ack?.({ error: "invalid" });
+
+        const me = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+        const others = conv.members.filter((m) => m.userId !== userId);
+
+        if (meMember.role === "owner" && others.length === 0) {
+          await prisma.conversation.delete({ where: { id: conversationId } });
+          leaveConvRoom(userId, conversationId);
+          io.to(`user:${userId}`).emit("conv:removed", { conversationId });
+          return ack?.({ ok: true, dissolved: true });
+        }
+
+        await prisma.conversationMember.delete({ where: { id: meMember.id } });
+        leaveConvRoom(userId, conversationId);
+
+        let content = `${me!.name} 退出了群聊`;
+        if (meMember.role === "owner") {
+          const newOwner = others[0];
+          await prisma.conversationMember.update({ where: { id: newOwner.id }, data: { role: "owner" } });
+          const newOwnerUser = await prisma.user.findUnique({ where: { id: newOwner.userId }, select: { name: true } });
+          content = `${me!.name} 退出了群聊，群主已转让给 ${newOwnerUser!.name}`;
+        }
+        await emitSystemMessage(conversationId, content);
+        io.to(`conv:${conversationId}`).emit("conv:updated", { conversationId });
+        io.to(`user:${userId}`).emit("conv:removed", { conversationId });
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "leave failed" });
+      }
+    });
+
+    socket.on("group:update", async (payload, ack) => {
+      try {
+        const { conversationId, name, announcement, avatarUrl } = payload ?? {};
+        if (!conversationId) return ack?.({ error: "invalid" });
+
+        const meMember = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId, userId } },
+        });
+        if (!meMember || meMember.role !== "owner") return ack?.({ error: "只有群主能修改群信息" });
+
+        const data: { name?: string; announcement?: string; avatarUrl?: string } = {};
+        if (typeof name === "string") {
+          const trimmed = name.trim();
+          if (!trimmed || trimmed.length > 50) return ack?.({ error: "群名需为 1-50 字" });
+          data.name = trimmed;
+        }
+        if (typeof announcement === "string") {
+          if (announcement.length > 500) return ack?.({ error: "公告最多 500 字" });
+          data.announcement = announcement;
+        }
+        if (typeof avatarUrl === "string") data.avatarUrl = avatarUrl;
+        if (Object.keys(data).length === 0) return ack?.({ error: "nothing to update" });
+
+        const updated = await prisma.conversation.update({ where: { id: conversationId }, data });
+        if (data.announcement !== undefined) {
+          await emitSystemMessage(conversationId, data.announcement ? "群主更新了群公告" : "群主清空了群公告");
+        }
+        io.to(`conv:${conversationId}`).emit("conv:updated", {
+          conversationId,
+          name: updated.name,
+          avatarUrl: updated.avatarUrl,
+          announcement: updated.announcement,
+        });
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "update failed" });
+      }
+    });
+
+    socket.on("group:dissolve", async (payload, ack) => {
+      try {
+        const { conversationId } = payload ?? {};
+        if (!conversationId) return ack?.({ error: "invalid" });
+
+        const conv = await prisma.conversation.findUnique({
+          where: { id: conversationId },
+          include: { members: true },
+        });
+        const meMember = conv?.members.find((m) => m.userId === userId);
+        if (!conv || conv.type !== "group" || !meMember || meMember.role !== "owner") {
+          return ack?.({ error: "只有群主能解散群聊" });
+        }
+
+        await prisma.conversation.delete({ where: { id: conversationId } });
+        for (const m of conv.members) {
+          leaveConvRoom(m.userId, conversationId);
+          io.to(`user:${m.userId}`).emit("conv:removed", { conversationId });
+        }
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "dissolve failed" });
+      }
+    });
+
+    socket.on("conv:join", async (payload) => {
+      const { conversationId } = payload ?? {};
+      if (!conversationId) return;
+      const member = await prisma.conversationMember.findUnique({
+        where: { conversationId_userId: { conversationId, userId } },
+      });
+      if (member) socket.join(`conv:${conversationId}`);
     });
 
     socket.on("disconnect", async () => {
