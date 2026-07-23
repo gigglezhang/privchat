@@ -1,8 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSocket } from "@/lib/socket";
 import type { AttachmentDTO, MessageDTO } from "@/lib/types";
+
+function base64ToFile(b64: string, fileName: string): File {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], fileName, { type: "image/png" });
+}
 
 async function uploadFile(file: File | Blob, fileName: string, mimeType: string): Promise<AttachmentDTO | null> {
   const size = file.size;
@@ -45,11 +52,35 @@ export default function MessageInput({
   const [value, setValue] = useState("");
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [pendingShot, setPendingShot] = useState<{ file: File; preview: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const typingTimer = useRef<NodeJS.Timeout | null>(null);
   const isTypingSent = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordStart = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    (async () => {
+      const { isTauri } = await import("@tauri-apps/api/core");
+      if (!isTauri()) return;
+      const { listen } = await import("@tauri-apps/api/event");
+      const u = await listen<string>("screenshot:done", (e) => {
+        const file = base64ToFile(e.payload, `截图-${Date.now()}.png`);
+        setPendingShot((old) => {
+          if (old) URL.revokeObjectURL(old.preview);
+          return { file, preview: URL.createObjectURL(file) };
+        });
+      });
+      if (cancelled) u();
+      else unlisten = u;
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 
   function emitTyping(isTyping: boolean) {
     getSocket().emit("typing", { conversationId, isTyping });
@@ -63,7 +94,31 @@ export default function MessageInput({
     typingTimer.current = setTimeout(() => emitTyping(false), 1500);
   }
 
-  function submit() {
+  function clearPendingShot() {
+    setPendingShot((old) => {
+      if (old) URL.revokeObjectURL(old.preview);
+      return null;
+    });
+  }
+
+  async function submit() {
+    if (pendingShot) {
+      const shot = pendingShot;
+      clearPendingShot();
+      setUploading(true);
+      const att = await uploadFile(shot.file, shot.file.name, "image/png");
+      setUploading(false);
+      if (!att) {
+        alert("截图上传失败");
+      } else {
+        const dim = await imageSize(shot.file);
+        if (dim) {
+          att.width = dim.width;
+          att.height = dim.height;
+        }
+        onSend({ type: "image", content: "", attachments: [att] });
+      }
+    }
     const content = value.trim();
     if (!content) return;
     onSend({ type: "text", content });
@@ -74,7 +129,7 @@ export default function MessageInput({
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submit();
+      void submit();
     }
   }
 
@@ -151,6 +206,16 @@ export default function MessageInput({
           <button onClick={onCancelReply} className="ml-2 text-zinc-400 hover:text-zinc-600">✕</button>
         </div>
       )}
+      {pendingShot && (
+        <div className="flex items-center justify-between border-b px-4 py-2">
+          <div className="flex items-center gap-2 text-sm text-zinc-500">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={pendingShot.preview} alt="截图预览" className="h-12 rounded border" />
+            <span>截图预览，Enter 或点击发送</span>
+          </div>
+          <button onClick={clearPendingShot} className="ml-2 text-zinc-400 hover:text-zinc-600">✕</button>
+        </div>
+      )}
       <div className="flex items-end gap-2 px-4 py-3">
         <input ref={fileRef} type="file" multiple className="hidden" onChange={onPickFile} />
         <button
@@ -178,8 +243,8 @@ export default function MessageInput({
           className="flex-1 resize-none rounded-xl border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 max-h-32"
         />
         <button
-          onClick={submit}
-          disabled={!value.trim() || uploading}
+          onClick={() => void submit()}
+          disabled={(!value.trim() && !pendingShot) || uploading}
           className="rounded-xl bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:opacity-40"
         >
           发送

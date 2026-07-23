@@ -17,7 +17,7 @@ function preview(c: ConversationDTO, meId: string) {
   if (m.recalledAt) return `${m.sender.id === meId ? "你" : m.sender.name} 撤回了一条消息`;
   const prefix = c.type === "group" && m.sender.id !== meId ? `${m.sender.name}: ` : "";
   if (m.type === "image") return `${prefix}[图片]`;
-  if (m.type === "file") return `${prefix}[文件] ${m.attachments[0]?.fileName ?? ""}`;
+  if (m.type === "file") return `${prefix}[文件] ${m.attachments?.[0]?.fileName ?? ""}`;
   if (m.type === "audio") return `${prefix}[语音]`;
   return prefix + m.content;
 }
