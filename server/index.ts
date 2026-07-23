@@ -11,7 +11,8 @@ const port = parseInt(process.env.PORT ?? "3000", 10);
 const app = next({ dev });
 const handle = app.getRequestHandler();
 
-const COOKIE_NAME = dev ? "authjs.session-token" : "__Secure-authjs.session-token";
+const useSecureCookie = (process.env.AUTH_URL ?? "").startsWith("https://");
+const COOKIE_NAME = useSecureCookie ? "__Secure-authjs.session-token" : "authjs.session-token";
 
 function parseCookies(header?: string): Record<string, string> {
   const out: Record<string, string> = {};

@@ -1,0 +1,21 @@
+FROM node:22-alpine
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories \
+  && apk add --no-cache libc6-compat \
+  && corepack enable && corepack prepare pnpm@11.15.1 --activate \
+  && pnpm config set registry https://registry.npmmirror.com \
+  && pnpm config set fetch-retries 10 \
+  && pnpm config set fetch-retry-mintimeout 15000 \
+  && pnpm config set fetch-retry-maxtimeout 120000 \
+  && pnpm config set fetch-timeout 600000 \
+  && pnpm config set network-concurrency 4
+WORKDIR /app
+
+# 利用镜像缓存：依赖层单独构建；挂载源码后若 lockfile 变化需重新 install
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
+EXPOSE 3000
+
+CMD ["sh", "-c", "set -x; pnpm install && pnpm exec prisma generate && pnpm exec prisma migrate deploy && pnpm dev"]

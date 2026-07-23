@@ -15,6 +15,29 @@ pnpm dev                    # tsx watch server/index.ts，Next.js + Socket.io �
 ```
 首次或 schema 变更后：`pnpm prisma migrate dev`。
 
+## 容器化（生产 / 开发两套）
+项目自身已容器化，二选一，**不要与裸机 `pnpm dev` 同时跑**（都占 :3000）。
+
+**生产全栈**（多阶段镜像，entrypoint 自动 `prisma migrate deploy`）：
+```bash
+docker compose up -d --build   # 起 app + postgres + minio + minio-init
+docker compose logs -f app     # 看启动日志，等 "Ready on http://localhost:3000"
+```
+- 镜像 `Dockerfile`：deps → builder(`prisma generate` + `next build`) → prod-deps(`prisma generate` + prune) → runner(非 root + healthcheck)。
+- 入口 `docker-entrypoint.sh`：`pnpm exec prisma migrate deploy` → `pnpm exec tsx server/index.ts`。
+- env：`S3_ENDPOINT=http://minio:9000`（容器内 SDK），`S3_PUBLIC_ENDPOINT=http://localhost:9000`（浏览器预签名 URL，从宿主机访问）。改部署域名时同步改后者。
+
+**开发全栈**（源码挂载 + tsx watch 热更新）：
+```bash
+docker compose -f docker-compose.dev.yml up -d --build
+```
+- 镜像 `Dockerfile.dev`，CMD：`pnpm install && pnpm exec prisma generate && pnpm exec prisma migrate deploy && pnpm dev`。
+- 用独立 volume（pgdata-dev / miniodata-dev），数据与生产 compose 隔离；首次启动是空库，需重新注册账号。
+- 改 `Dockerfile` / `Dockerfile.dev` 后**必须 `--build`**，否则复用旧镜像（旧 CMD），这是最常见的「改了不生效」坑。
+- 改业务代码无需重建，tsx watch 会热加载。
+
+**端口占用排查**：`lsof -nP -iTCP:3000 -sTCP:LISTEN`；切换环境前先 `docker compose down` 或 `pkill -f "tsx watch"`。Next 会报 "Another next dev server is already running" 并留 PID，按提示 `kill <pid>`。
+
 ## 验证命令（改完代码必须跑）
 ```bash
 pnpm tsc --noEmit && pnpm lint && pnpm build

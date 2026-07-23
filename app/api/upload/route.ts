@@ -4,7 +4,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { auth } from "@/auth";
-import { s3, BUCKET, publicUrl } from "@/lib/s3";
+import { s3Presign, BUCKET, publicUrl } from "@/lib/s3";
 
 const schema = z.object({
   fileName: z.string().min(1).max(255),
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const objectKey = `${session.user.id}/${randomUUID()}.${ext}`;
 
   const uploadUrl = await getSignedUrl(
-    s3,
+    s3Presign,
     new PutObjectCommand({ Bucket: BUCKET, Key: objectKey, ContentType: mimeType }),
     { expiresIn: 300 }
   );
