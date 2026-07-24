@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Users, Loader2 } from "lucide-react";
+import { Search, Users, Loader2, Forward, X } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import type { AttachmentDTO, ConversationDTO, MessageDTO, UserLite } from "@/lib/types";
 import MessageBubble from "@/components/MessageBubble";
 import MessageInput from "@/components/MessageInput";
 import GroupPanel from "@/components/GroupPanel";
+import ForwardDialog from "@/components/ForwardDialog";
+import ReadReceiptDialog, { type ReaderEntry } from "@/components/ReadReceiptDialog";
 
 type MemberState = { userId: string; lastReadAt: string };
 
@@ -27,11 +29,15 @@ export default function ChatWindow({
   conversation,
   me,
   online,
+  conversations,
+  initialSearch,
   onChanged,
 }: {
   conversation: ConversationDTO;
   me: UserLite;
   online: Set<string>;
+  conversations: ConversationDTO[];
+  initialSearch?: string;
   onReadSent: () => void;
   onChanged: () => void;
 }) {
@@ -43,9 +49,14 @@ export default function ChatWindow({
     conversation.members.map((m) => ({ userId: m.userId, lastReadAt: m.lastReadAt }))
   );
   const [replyTo, setReplyTo] = useState<MessageDTO | null>(null);
-  const [searchQ, setSearchQ] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQ, setSearchQ] = useState(initialSearch ?? "");
+  const [searchOpen, setSearchOpen] = useState(!!initialSearch);
   const [showPanel, setShowPanel] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
+  const [showForward, setShowForward] = useState(false);
+  const [readReceiptFor, setReadReceiptFor] = useState<MessageDTO | null>(null);
+  const [favIds, setFavIds] = useState<Set<string>>(new Set());
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickBottom = useRef(true);
@@ -100,6 +111,25 @@ export default function ChatWindow({
       prev.map((m) => (m.id === messageId ? { ...m, recalledAt: new Date().toISOString() } : m))
     );
   });
+
+  useSocketEvent("message:edited", ({ messageId, conversationId, content, editedAt }: { messageId: string; conversationId: string; content: string; editedAt: string }) => {
+    if (conversationId !== convId) return;
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content, editedAt } : m)));
+  });
+
+  useSocketEvent("message:reaction", ({ messageId, conversationId, reactions }: { messageId: string; conversationId: string; reactions: MessageDTO["reactions"] }) => {
+    if (conversationId !== convId) return;
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, reactions } : m)));
+  });
+
+  useEffect(() => {
+    fetch("/api/favorites?ids=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { messageIds?: string[] } | null) => {
+        if (d?.messageIds) setFavIds(new Set(d.messageIds));
+      })
+      .catch(() => {});
+  }, []);
 
   useSocketEvent("typing", ({ conversationId, userId, isTyping }: { conversationId: string; userId: string; isTyping: boolean }) => {
     if (conversationId !== convId || userId === me.id) return;
@@ -167,6 +197,8 @@ export default function ChatWindow({
         ? { id: replyTo.id, content: replyTo.content, type: replyTo.type, recalledAt: replyTo.recalledAt, sender: { name: replyTo.sender.name } }
         : null,
       recalledAt: null,
+      editedAt: null,
+      reactions: [],
       createdAt: new Date().toISOString(),
       sender: { id: me.id, name: me.name, avatarUrl: me.avatarUrl },
       attachments,
@@ -199,6 +231,80 @@ export default function ChatWindow({
       if (res?.error) alert(res.error);
     });
   }
+
+  function saveEdit(messageId: string, content: string) {
+    getSocket().emit("message:edit", { messageId, content }, (res: { error?: string }) => {
+      if (res?.error) alert(res.error);
+    });
+    setEditingId(null);
+  }
+
+  function react(messageId: string, emoji: string) {
+    getSocket().emit("message:react", { messageId, emoji }, (res: { error?: string }) => {
+      if (res?.error) alert(res.error);
+    });
+  }
+
+  async function toggleFavorite(msg: MessageDTO) {
+    if (favIds.has(msg.id)) {
+      setFavIds((prev) => {
+        const next = new Set(prev);
+        next.delete(msg.id);
+        return next;
+      });
+      await fetch(`/api/favorites/${msg.id}`, { method: "DELETE" });
+    } else {
+      const res = await fetch("/api/favorites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageId: msg.id }),
+      });
+      if (res.ok) setFavIds((prev) => new Set(prev).add(msg.id));
+    }
+  }
+
+  function toggleSelect(messageId: string) {
+    setSelectedIds((prev) => {
+      if (!prev) return prev;
+      const next = new Set(prev);
+      if (next.has(messageId)) next.delete(messageId);
+      else next.add(messageId);
+      return next;
+    });
+  }
+
+  function confirmForward(targetConversationId: string) {
+    if (!selectedIds || selectedIds.size === 0) return;
+    const ids = messages.filter((m) => selectedIds.has(m.id)).map((m) => m.id);
+    getSocket().emit("message:forward", { messageIds: ids, targetConversationId }, (res: { error?: string; count?: number }) => {
+      if (res?.error) alert(res.error);
+    });
+    setShowForward(false);
+    setSelectedIds(null);
+  }
+
+  const others = useMemo(() => members.filter((m) => m.userId !== me.id), [members, me.id]);
+
+  function readCountFor(msg: MessageDTO) {
+    return others.filter((m) => new Date(m.lastReadAt) >= new Date(msg.createdAt)).length;
+  }
+
+  const readReceiptData = useMemo(() => {
+    if (!readReceiptFor) return null;
+    const createdAt = new Date(readReceiptFor.createdAt);
+    const readers: ReaderEntry[] = [];
+    const unread: { id: string; name: string; avatarUrl: string | null }[] = [];
+    for (const om of others) {
+      const info = conversation.members.find((cm) => cm.userId === om.userId)?.user;
+      if (!info) continue;
+      if (new Date(om.lastReadAt) >= createdAt) {
+        readers.push({ user: { id: info.id, name: info.name, avatarUrl: info.avatarUrl }, lastReadAt: om.lastReadAt });
+      } else {
+        unread.push({ id: info.id, name: info.name, avatarUrl: info.avatarUrl });
+      }
+    }
+    return { readers, unread };
+  }, [readReceiptFor, others, conversation.members]);
 
   const lastOwnId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -317,22 +423,60 @@ export default function ChatWindow({
                   showAvatar={conversation.type === "group" && m.senderId !== me.id}
                   isLastOwn={m.id === lastOwnId}
                   readByAll={m.id === lastOwnId ? readByAll(m) : false}
+                  isGroup={conversation.type === "group"}
+                  readCount={m.id === lastOwnId ? readCountFor(m) : 0}
+                  otherCount={others.length}
+                  selecting={selectedIds !== null}
+                  selected={selectedIds?.has(m.id) ?? false}
+                  favorited={favIds.has(m.id)}
+                  editing={editingId === m.id}
+                  onToggleSelect={() => toggleSelect(m.id)}
                   onRecall={() => recall(m.id)}
                   onReply={() => setReplyTo(m)}
+                  onStartEdit={() => setEditingId(m.id)}
+                  onSaveEdit={(content) => saveEdit(m.id, content)}
+                  onCancelEdit={() => setEditingId(null)}
+                  onReact={(emoji) => react(m.id, emoji)}
+                  onStartForward={() => setSelectedIds(new Set([m.id]))}
+                  onToggleFavorite={() => void toggleFavorite(m)}
+                  onShowReaders={() => setReadReceiptFor(m)}
                 />
               </div>
             );
           })}
         </div>
 
-        <MessageInput
-          conversationId={convId}
-          members={conversation.type === "group" ? conversation.members : undefined}
-          meId={me.id}
-          replyTo={replyTo}
-          onCancelReply={() => setReplyTo(null)}
-          onSend={send}
-        />
+        {selectedIds !== null ? (
+          <div className="flex items-center justify-between border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+            <span className="text-sm text-zinc-500 dark:text-zinc-400">已选 {selectedIds.size} 条消息</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setSelectedIds(null)}
+                className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm text-zinc-500 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              >
+                <X className="h-4 w-4" />
+                取消
+              </button>
+              <button
+                onClick={() => setShowForward(true)}
+                disabled={selectedIds.size === 0}
+                className="flex items-center gap-1 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 px-3 py-1.5 text-sm text-white transition-all hover:from-blue-600 hover:to-indigo-700 active:scale-95 disabled:opacity-40"
+              >
+                <Forward className="h-4 w-4" />
+                转发
+              </button>
+            </div>
+          </div>
+        ) : (
+          <MessageInput
+            conversationId={convId}
+            members={conversation.type === "group" ? conversation.members : undefined}
+            meId={me.id}
+            replyTo={replyTo}
+            onCancelReply={() => setReplyTo(null)}
+            onSend={send}
+          />
+        )}
       </div>
 
       {showPanel && conversation.type === "group" && (
@@ -342,6 +486,24 @@ export default function ChatWindow({
           online={online}
           onClose={() => setShowPanel(false)}
           onChanged={onChanged}
+        />
+      )}
+
+      {showForward && (
+        <ForwardDialog
+          conversations={conversations}
+          currentId={convId}
+          count={selectedIds?.size ?? 0}
+          onClose={() => setShowForward(false)}
+          onConfirm={confirmForward}
+        />
+      )}
+
+      {readReceiptData && (
+        <ReadReceiptDialog
+          readers={readReceiptData.readers}
+          unread={readReceiptData.unread}
+          onClose={() => setReadReceiptFor(null)}
         />
       )}
     </div>

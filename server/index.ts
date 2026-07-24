@@ -4,6 +4,8 @@ import next from "next";
 import { Server } from "socket.io";
 import { decode } from "next-auth/jwt";
 import { prisma } from "../lib/db";
+import { setIo } from "../lib/socket-server";
+import type { Prisma } from "@prisma/client";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = parseInt(process.env.PORT ?? "3000", 10);
@@ -42,12 +44,23 @@ async function getUserIdFromCookie(cookieHeader?: string): Promise<string | null
 
 const onlineUsers = new Map<string, number>(); // userId -> socket count
 
+const VALID_MESSAGE_TYPES = new Set(["text", "image", "file", "audio", "video"]);
+const MAX_TEXT_LENGTH = 4000;
+const REACTION_EMOJIS = new Set(["👍", "❤️", "😂", "😮", "😢", "🙏"]);
+
+const messageInclude = {
+  sender: { select: { id: true, name: true, avatarUrl: true } },
+  attachments: true,
+  reactions: { select: { emoji: true, userId: true } },
+} satisfies Prisma.MessageInclude;
+
 app.prepare().then(() => {
   const httpServer = createServer((req, res) => {
     handle(req, res, parse(req.url ?? "/", true));
   });
 
   const io = new Server(httpServer, { path: "/api/socket" });
+  setIo(io);
 
   io.use(async (socket, next) => {
     const userId = await getUserIdFromCookie(socket.handshake.headers.cookie);
@@ -77,6 +90,13 @@ app.prepare().then(() => {
       try {
         const { conversationId, type = "text", content = "", replyToId, attachments = [], mentionIds = [] } = payload ?? {};
         if (!conversationId) return ack?.({ error: "missing conversationId" });
+        if (!VALID_MESSAGE_TYPES.has(type)) return ack?.({ error: "invalid type" });
+        if (typeof content !== "string" || content.length > MAX_TEXT_LENGTH) {
+          return ack?.({ error: "内容过长" });
+        }
+        if (type !== "text" && (!Array.isArray(attachments) || attachments.length === 0)) {
+          return ack?.({ error: "missing attachments" });
+        }
 
         const member = await prisma.conversationMember.findUnique({
           where: { conversationId_userId: { conversationId, userId } },
@@ -123,10 +143,7 @@ app.prepare().then(() => {
               })),
             },
           },
-          include: {
-            sender: { select: { id: true, name: true, avatarUrl: true } },
-            attachments: true,
-          },
+          include: messageInclude,
         });
 
         await prisma.$transaction([
@@ -136,6 +153,7 @@ app.prepare().then(() => {
             data: { lastReadAt: new Date() },
           }),
         ]);
+        await reopenClosedConversation(conversationId, message.createdAt);
 
         io.to(`conv:${conversationId}`).emit("message:new", message);
         ack?.({ message });
@@ -160,6 +178,138 @@ app.prepare().then(() => {
         ack?.({ ok: true });
       } catch {
         ack?.({ error: "recall failed" });
+      }
+    });
+
+    socket.on("message:edit", async (payload, ack) => {
+      try {
+        const { messageId, content } = payload ?? {};
+        if (!messageId || typeof content !== "string") return ack?.({ error: "invalid" });
+        const trimmed = content.trim();
+        if (!trimmed || trimmed.length > MAX_TEXT_LENGTH) return ack?.({ error: "内容为空或过长" });
+        const msg = await prisma.message.findUnique({ where: { id: messageId } });
+        if (!msg || msg.senderId !== userId || msg.recalledAt || msg.type !== "text") {
+          return ack?.({ error: "invalid" });
+        }
+        const updated = await prisma.message.update({
+          where: { id: messageId },
+          data: { content: trimmed, editedAt: new Date() },
+        });
+        io.to(`conv:${msg.conversationId}`).emit("message:edited", {
+          messageId,
+          conversationId: msg.conversationId,
+          content: updated.content,
+          editedAt: updated.editedAt!.toISOString(),
+        });
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "edit failed" });
+      }
+    });
+
+    socket.on("message:react", async (payload, ack) => {
+      try {
+        const { messageId, emoji } = payload ?? {};
+        if (!messageId || typeof emoji !== "string" || !REACTION_EMOJIS.has(emoji)) {
+          return ack?.({ error: "invalid" });
+        }
+        const msg = await prisma.message.findUnique({ where: { id: messageId } });
+        if (!msg || msg.recalledAt) return ack?.({ error: "invalid" });
+        const member = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: msg.conversationId, userId } },
+        });
+        if (!member) return ack?.({ error: "not a member" });
+
+        const existing = await prisma.reaction.findUnique({
+          where: { messageId_userId: { messageId, userId } },
+        });
+        if (existing?.emoji === emoji) {
+          await prisma.reaction.delete({ where: { id: existing.id } });
+        } else if (existing) {
+          await prisma.reaction.update({ where: { id: existing.id }, data: { emoji } });
+        } else {
+          await prisma.reaction.create({ data: { messageId, userId, emoji } });
+        }
+        const reactions = await prisma.reaction.findMany({
+          where: { messageId },
+          select: { emoji: true, userId: true },
+        });
+        io.to(`conv:${msg.conversationId}`).emit("message:reaction", {
+          messageId,
+          conversationId: msg.conversationId,
+          reactions,
+        });
+        ack?.({ ok: true });
+      } catch {
+        ack?.({ error: "react failed" });
+      }
+    });
+
+    socket.on("message:forward", async (payload, ack) => {
+      try {
+        const { messageIds, targetConversationId } = payload ?? {};
+        if (!Array.isArray(messageIds) || messageIds.length === 0 || messageIds.length > 20 || !targetConversationId) {
+          return ack?.({ error: "invalid" });
+        }
+        const targetMember = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: targetConversationId, userId } },
+        });
+        if (!targetMember) return ack?.({ error: "not a member" });
+
+        const myMemberships = await prisma.conversationMember.findMany({
+          where: { userId },
+          select: { conversationId: true },
+        });
+        const myConvIds = new Set(myMemberships.map((m) => m.conversationId));
+
+        const sources = await prisma.message.findMany({
+          where: { id: { in: messageIds } },
+          include: { attachments: true },
+          orderBy: { createdAt: "asc" },
+        });
+        const forwardable = sources.filter(
+          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system"
+        );
+        if (forwardable.length === 0) return ack?.({ error: "没有可转发的消息" });
+
+        const created: string[] = [];
+        for (const src of forwardable) {
+          const message = await prisma.message.create({
+            data: {
+              conversationId: targetConversationId,
+              senderId: userId,
+              type: src.type,
+              content: src.content,
+              attachments: {
+                create: src.attachments.map((a) => ({
+                  fileName: a.fileName,
+                  mimeType: a.mimeType,
+                  size: a.size,
+                  objectKey: a.objectKey,
+                  url: a.url,
+                  width: a.width,
+                  height: a.height,
+                  duration: a.duration,
+                })),
+              },
+            },
+            include: messageInclude,
+          });
+          created.push(message.id);
+          await prisma.conversation.update({
+            where: { id: targetConversationId },
+            data: { updatedAt: new Date() },
+          });
+          await reopenClosedConversation(targetConversationId, message.createdAt);
+          io.to(`conv:${targetConversationId}`).emit("message:new", message);
+        }
+        await prisma.conversationMember.update({
+          where: { conversationId_userId: { conversationId: targetConversationId, userId } },
+          data: { lastReadAt: new Date() },
+        });
+        ack?.({ ok: true, count: created.length });
+      } catch {
+        ack?.({ error: "forward failed" });
       }
     });
 
@@ -279,12 +429,10 @@ app.prepare().then(() => {
     async function emitSystemMessage(conversationId: string, content: string) {
       const message = await prisma.message.create({
         data: { conversationId, senderId: userId, type: "system", content },
-        include: {
-          sender: { select: { id: true, name: true, avatarUrl: true } },
-          attachments: true,
-        },
+        include: messageInclude,
       });
       await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+      await reopenClosedConversation(conversationId, message.createdAt);
       io.to(`conv:${conversationId}`).emit("message:new", message);
     }
 
@@ -294,6 +442,26 @@ app.prepare().then(() => {
 
     function leaveConvRoom(targetUserId: string, conversationId: string) {
       io.in(`user:${targetUserId}`).socketsLeave(`conv:${conversationId}`);
+    }
+
+    async function reopenClosedConversation(conversationId: string, messageCreatedAt: Date) {
+      const closedMembers = await prisma.conversationMember.findMany({
+        where: { conversationId, closedAt: { lte: messageCreatedAt } },
+        select: { userId: true, foldedAt: true, pinnedAt: true },
+      });
+      if (closedMembers.length === 0) return;
+      await prisma.conversationMember.updateMany({
+        where: { conversationId, closedAt: { lte: messageCreatedAt } },
+        data: { closedAt: null },
+      });
+      for (const member of closedMembers) {
+        io.to(`user:${member.userId}`).emit("conv:state", {
+          conversationId,
+          closedAt: null,
+          foldedAt: member.foldedAt,
+          pinnedAt: member.pinnedAt,
+        });
+      }
     }
 
     socket.on("group:invite", async (payload, ack) => {

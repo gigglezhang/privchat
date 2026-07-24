@@ -3,17 +3,27 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { signOut } from "next-auth/react";
-import { MessageSquarePlus, UserPlus, LogOut, Moon, Sun, MessagesSquare, Users } from "lucide-react";
+import { MessageSquarePlus, UserPlus, LogOut, Moon, Sun, MessagesSquare, Users, Search, Star } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import { useDarkMode } from "@/lib/useDarkMode";
+import { ensureNotifyPermission, notifyMessage, playNotifySound } from "@/lib/notify";
 import type { ConversationDTO, MessageDTO, UserLite } from "@/lib/types";
 import ConversationList from "@/components/ConversationList";
 import ChatWindow from "@/components/ChatWindow";
 import NewChatDialog from "@/components/NewChatDialog";
 import FriendRequestsDialog from "@/components/FriendRequestsDialog";
 import FriendList from "@/components/FriendList";
+import FavoritesDialog from "@/components/FavoritesDialog";
+import GlobalSearchDialog from "@/components/GlobalSearchDialog";
 import Avatar from "@/components/Avatar";
 import { cn } from "@/lib/utils";
+
+type ConversationStatePayload = {
+  conversationId: string;
+  closedAt: string | null;
+  foldedAt: string | null;
+  pinnedAt: string | null;
+};
 
 export default function ChatApp({ me }: { me: UserLite }) {
   const [meInfo, setMeInfo] = useState<UserLite>(me);
@@ -22,6 +32,9 @@ export default function ChatApp({ me }: { me: UserLite }) {
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [showNewChat, setShowNewChat] = useState(false);
   const [showFriendRequests, setShowFriendRequests] = useState(false);
+  const [showFavorites, setShowFavorites] = useState(false);
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [searchSeed, setSearchSeed] = useState<{ convId: string; keyword: string; n: number } | null>(null);
   const [requestCount, setRequestCount] = useState(0);
   const [tab, setTab] = useState<"chats" | "friends">("chats");
   const { dark, toggle } = useDarkMode();
@@ -66,6 +79,20 @@ export default function ChatApp({ me }: { me: UserLite }) {
     return () => clearTimeout(t);
   }, [refresh, refreshRequests]);
 
+  useEffect(() => {
+    const ask = () => {
+      void ensureNotifyPermission();
+      window.removeEventListener("pointerdown", ask);
+    };
+    window.addEventListener("pointerdown", ask);
+    return () => window.removeEventListener("pointerdown", ask);
+  }, []);
+
+  useEffect(() => {
+    const total = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
+    document.title = total > 0 ? `(${total > 99 ? "99+" : total}) SnapChat` : "SnapChat";
+  }, [conversations]);
+
   useSocketEvent("friend:request:new", () => {
     void refreshRequests();
   });
@@ -80,6 +107,11 @@ export default function ChatApp({ me }: { me: UserLite }) {
 
   useSocketEvent("conv:removed", ({ conversationId }: { conversationId: string }) => {
     setActiveId((prev) => (prev === conversationId ? null : prev));
+    void refresh();
+  });
+
+  useSocketEvent("conv:state", ({ conversationId, closedAt }: ConversationStatePayload) => {
+    if (closedAt) setActiveId((prev) => (prev === conversationId ? null : prev));
     void refresh();
   });
 
@@ -102,6 +134,15 @@ export default function ChatApp({ me }: { me: UserLite }) {
   });
 
   useSocketEvent("message:new", (msg: MessageDTO) => {
+    if (msg.senderId !== me.id && msg.type !== "system") {
+      const conv = conversations.find((c) => c.id === msg.conversationId);
+      const mentioned = msg.mentionIds.includes(me.id);
+      const inactive = msg.conversationId !== activeId || document.hidden;
+      if (conv && inactive && (!conv.foldedAt || mentioned)) {
+        playNotifySound();
+        notifyMessage(msg, conv);
+      }
+    }
     setConversations((prev) => {
       const idx = prev.findIndex((c) => c.id === msg.conversationId);
       if (idx === -1) {
@@ -110,15 +151,26 @@ export default function ChatApp({ me }: { me: UserLite }) {
       }
       const conv = prev[idx];
       const isActive = msg.conversationId === activeId;
+      const alreadyRead = isActive || msg.senderId === me.id;
       const updated: ConversationDTO = {
         ...conv,
         lastMessage: msg as ConversationDTO["lastMessage"],
-        unreadCount: isActive || msg.senderId === me.id ? 0 : conv.unreadCount + 1,
+        unreadCount: alreadyRead ? 0 : conv.unreadCount + 1,
+        hasMention: alreadyRead ? false : conv.hasMention || msg.mentionIds.includes(me.id),
         updatedAt: msg.createdAt,
       };
+      if (conv.foldedAt) {
+        return prev.map((c) => (c.id === conv.id ? updated : c));
+      }
       const next = [...prev];
       next.splice(idx, 1);
-      return [updated, ...next];
+      if (conv.pinnedAt) {
+        return [updated, ...next];
+      }
+      const firstUnpinnedIdx = next.findIndex((c) => !c.pinnedAt);
+      if (firstUnpinnedIdx === -1) return [...next, updated];
+      next.splice(firstUnpinnedIdx, 0, updated);
+      return next;
     });
   });
 
@@ -137,6 +189,33 @@ export default function ChatApp({ me }: { me: UserLite }) {
   function handleSelect(id: string) {
     setActiveId(id);
     setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0, hasMention: false } : c)));
+  }
+
+  async function updateConversationState(id: string, state: { closed?: boolean; folded?: boolean; pinned?: boolean }) {
+    const res = await fetch(`/api/conversations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      alert(data.error ?? "更新会话状态失败");
+      return;
+    }
+    if (state.closed) setActiveId((prev) => (prev === id ? null : prev));
+    await refresh();
+  }
+
+  function handleCloseConversation(id: string) {
+    void updateConversationState(id, { closed: true });
+  }
+
+  function handleToggleFold(id: string, folded: boolean) {
+    void updateConversationState(id, { folded });
+  }
+
+  function handleTogglePin(id: string, pinned: boolean) {
+    void updateConversationState(id, { pinned });
   }
 
   async function handleCreated(id: string) {
@@ -162,6 +241,18 @@ export default function ChatApp({ me }: { me: UserLite }) {
     setActiveId(id);
   }
 
+  function handleSearchOpenConversation(conversationId: string, keyword?: string) {
+    setShowGlobalSearch(false);
+    setTab("chats");
+    if (keyword) setSearchSeed({ convId: conversationId, keyword, n: Date.now() });
+    setActiveId(conversationId);
+  }
+
+  function handleSearchOpenFriend(userId: string) {
+    setShowGlobalSearch(false);
+    void handleOpenChat(userId);
+  }
+
   return (
     <div className="flex h-screen bg-zinc-100 dark:bg-zinc-950">
       <aside className="w-80 shrink-0 flex flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
@@ -175,6 +266,20 @@ export default function ChatApp({ me }: { me: UserLite }) {
             <span className="font-medium text-zinc-900 dark:text-zinc-100">{meInfo.name}</span>
           </Link>
           <div className="flex items-center gap-1">
+            <button
+              onClick={() => setShowGlobalSearch(true)}
+              title="全局搜索"
+              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              <Search className="h-4.5 w-4.5" />
+            </button>
+            <button
+              onClick={() => setShowFavorites(true)}
+              title="我的收藏"
+              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              <Star className="h-4.5 w-4.5" />
+            </button>
             <button
               onClick={() => setShowFriendRequests(true)}
               title="好友请求"
@@ -243,6 +348,9 @@ export default function ChatApp({ me }: { me: UserLite }) {
             online={online}
             meId={me.id}
             onSelect={handleSelect}
+            onClose={handleCloseConversation}
+            onToggleFold={handleToggleFold}
+            onTogglePin={handleTogglePin}
           />
         ) : (
           <FriendList online={online} onOpenChat={handleOpenChat} />
@@ -251,7 +359,16 @@ export default function ChatApp({ me }: { me: UserLite }) {
 
       <main className="flex-1 flex flex-col min-w-0">
         {active ? (
-          <ChatWindow key={active.id} conversation={active} me={me} online={online} onReadSent={() => {}} onChanged={refresh} />
+          <ChatWindow
+            key={active.id + (searchSeed?.convId === active.id ? `-${searchSeed.n}` : "")}
+            conversation={active}
+            me={me}
+            online={online}
+            conversations={conversations}
+            initialSearch={searchSeed?.convId === active.id ? searchSeed.keyword : undefined}
+            onReadSent={() => {}}
+            onChanged={refresh}
+          />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 text-zinc-400 dark:text-zinc-500">
             <div className="rounded-3xl bg-zinc-200/60 p-6 dark:bg-zinc-800/60">
@@ -265,6 +382,23 @@ export default function ChatApp({ me }: { me: UserLite }) {
       {showNewChat && <NewChatDialog onClose={() => setShowNewChat(false)} onCreated={handleCreated} />}
       {showFriendRequests && (
         <FriendRequestsDialog onClose={() => setShowFriendRequests(false)} onChanged={refreshRequests} />
+      )}
+      {showFavorites && (
+        <FavoritesDialog
+          onClose={() => setShowFavorites(false)}
+          onOpenConversation={(id) => {
+            setShowFavorites(false);
+            setTab("chats");
+            setActiveId(id);
+          }}
+        />
+      )}
+      {showGlobalSearch && (
+        <GlobalSearchDialog
+          onClose={() => setShowGlobalSearch(false)}
+          onOpenConversation={handleSearchOpenConversation}
+          onOpenFriend={handleSearchOpenFriend}
+        />
       )}
     </div>
   );

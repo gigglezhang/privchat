@@ -47,18 +47,25 @@ export type AttachmentDTO = {
   duration?: number | null;
 };
 
+export type ReactionDTO = {
+  emoji: string;
+  userId: string;
+};
+
 export type MessageDTO = {
   id: string;
   conversationId: string;
   senderId: string;
-  type: "text" | "image" | "file" | "audio" | "system";
+  type: "text" | "image" | "file" | "audio" | "video" | "system";
   content: string;
   replyToId: string | null;
   mentionIds: string[];
   recalledAt: string | null;
+  editedAt: string | null;
   createdAt: string;
   sender: UserLite;
   attachments: AttachmentDTO[];
+  reactions: ReactionDTO[];
   replyTo?: {
     id: string;
     content: string;
@@ -67,6 +74,14 @@ export type MessageDTO = {
     sender: { name: string };
   } | null;
   pending?: boolean;
+};
+
+export type FavoriteDTO = {
+  id: string;
+  createdAt: string;
+  conversationId: string;
+  conversationName: string;
+  message: MessageDTO;
 };
 
 export type GroupInviteDTO = {
@@ -87,6 +102,9 @@ export type ConversationDTO = {
   lastMessage: (MessageDTO & { sender: { id: string; name: string } }) | null;
   unreadCount: number;
   hasMention: boolean;
+  closedAt: string | null;
+  foldedAt: string | null;
+  pinnedAt: string | null;
   pendingInvites?: GroupInviteDTO[];
   updatedAt: string;
 };

@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
+import { ChevronDown, ChevronRight, Pin } from "lucide-react";
 import type { ConversationDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import Avatar from "@/components/Avatar";
 import HoverProfileCard from "@/components/UserHoverCard";
+import ConversationContextMenu from "@/components/ConversationContextMenu";
 
 function formatTime(iso: string) {
   const d = new Date(iso);
@@ -22,7 +25,105 @@ function preview(c: ConversationDTO, meId: string) {
   if (m.type === "image") return `${prefix}[图片]`;
   if (m.type === "file") return `${prefix}[文件] ${m.attachments?.[0]?.fileName ?? ""}`;
   if (m.type === "audio") return `${prefix}[语音]`;
+  if (m.type === "video") return `${prefix}[视频]`;
   return prefix + m.content;
+}
+
+function UnreadBadge({ conversation }: { conversation: ConversationDTO }) {
+  if (conversation.unreadCount === 0) return null;
+  const strong = !conversation.foldedAt || conversation.hasMention;
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full px-1.5 py-0.5 text-xs min-w-5 text-center leading-none",
+        strong ? "bg-red-500 text-white" : "bg-zinc-300 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300"
+      )}
+    >
+      {conversation.unreadCount > 99 ? "99+" : conversation.unreadCount}
+    </span>
+  );
+}
+
+function ConversationItem({
+  conversation,
+  active,
+  online,
+  meId,
+  onSelect,
+  onOpenMenu,
+}: {
+  conversation: ConversationDTO;
+  active: boolean;
+  online: Set<string>;
+  meId: string;
+  onSelect: (id: string) => void;
+  onOpenMenu: (conversation: ConversationDTO, x: number, y: number) => void;
+}) {
+  const isOnline = conversation.type === "dm" && conversation.peer ? online.has(conversation.peer.id) : false;
+  const folded = Boolean(conversation.foldedAt);
+
+  return (
+    <div
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenMenu(conversation, e.clientX, e.clientY);
+      }}
+      className={cn(
+        "group relative flex w-full items-center transition-colors",
+        "hover:bg-zinc-50 dark:hover:bg-zinc-800/60",
+        active && "bg-blue-50 hover:bg-blue-50 dark:bg-blue-950/40 dark:hover:bg-blue-950/40"
+      )}
+    >
+      {active && <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-blue-600" />}
+      <button
+        onClick={() => onSelect(conversation.id)}
+        className={cn("flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left", folded && "opacity-75")}
+      >
+        <div className="relative shrink-0">
+          {conversation.type === "dm" && conversation.peer ? (
+            <HoverProfileCard
+              userId={conversation.peer.id}
+              online={isOnline}
+              fallback={{ name: conversation.peer.name, avatarUrl: conversation.peer.avatarUrl }}
+            >
+              <span className="block">
+                {conversation.peer.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={conversation.peer.avatarUrl} alt={conversation.peer.name} className="h-10 w-10 rounded-full object-cover" />
+                ) : (
+                  <Avatar name={conversation.peer.name} size="md" />
+                )}
+              </span>
+            </HoverProfileCard>
+          ) : conversation.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={conversation.avatarUrl} alt={conversation.name ?? "群头像"} className="h-10 w-10 rounded-full object-cover" />
+          ) : (
+            <Avatar name="群" size="md" />
+          )}
+          {isOnline && (
+            <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-white dark:border-zinc-900" />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-medium truncate text-zinc-900 dark:text-zinc-100">{conversation.name}</span>
+            {conversation.pinnedAt && <Pin className="h-3.5 w-3.5 shrink-0 self-center text-zinc-400 dark:text-zinc-500" />}
+            {conversation.lastMessage && (
+              <span className="text-xs text-zinc-400 dark:text-zinc-500 shrink-0">{formatTime(conversation.lastMessage.createdAt)}</span>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex-1 truncate text-sm text-zinc-500 dark:text-zinc-400">
+              {conversation.hasMention && conversation.unreadCount > 0 && <span className="text-red-500">[有人@我] </span>}
+              {preview(conversation, meId)}
+            </span>
+            <UnreadBadge conversation={conversation} />
+          </div>
+        </div>
+      </button>
+    </div>
+  );
 }
 
 export default function ConversationList({
@@ -31,76 +132,91 @@ export default function ConversationList({
   online,
   meId,
   onSelect,
+  onClose,
+  onToggleFold,
+  onTogglePin,
 }: {
   conversations: ConversationDTO[];
   activeId: string | null;
   online: Set<string>;
   meId: string;
   onSelect: (id: string) => void;
+  onClose: (id: string) => void;
+  onToggleFold: (id: string, folded: boolean) => void;
+  onTogglePin: (id: string, pinned: boolean) => void;
 }) {
+  const [foldedOpen, setFoldedOpen] = useState(false);
+  const [menu, setMenu] = useState<{ conversation: ConversationDTO; x: number; y: number } | null>(null);
+  const normalConversations = conversations.filter((c) => !c.foldedAt);
+  const foldedConversations = conversations.filter((c) => c.foldedAt);
+  const foldedUnread = foldedConversations.reduce((sum, c) => sum + c.unreadCount, 0);
+  const foldedMention = foldedConversations.some((c) => c.hasMention && c.unreadCount > 0);
+
+  function openMenu(conversation: ConversationDTO, x: number, y: number) {
+    setMenu({ conversation, x, y });
+  }
+
   return (
     <div className="flex-1 overflow-y-auto py-1">
       {conversations.length === 0 && (
         <p className="p-4 text-sm text-zinc-400 dark:text-zinc-500 text-center">还没有会话，点击右上角图标发起新聊天</p>
       )}
-      {conversations.map((c) => {
-        const isOnline = c.type === "dm" && c.peer ? online.has(c.peer.id) : false;
-        const active = activeId === c.id;
-        return (
+      {normalConversations.map((conversation) => (
+        <ConversationItem
+          key={conversation.id}
+          conversation={conversation}
+          active={activeId === conversation.id}
+          online={online}
+          meId={meId}
+          onSelect={onSelect}
+          onOpenMenu={openMenu}
+        />
+      ))}
+      {foldedConversations.length > 0 && (
+        <>
           <button
-            key={c.id}
-            onClick={() => onSelect(c.id)}
-            className={cn(
-              "relative w-full flex items-center gap-3 px-4 py-3 text-left transition-colors",
-              "hover:bg-zinc-50 dark:hover:bg-zinc-800/60",
-              active && "bg-blue-50 hover:bg-blue-50 dark:bg-blue-950/40 dark:hover:bg-blue-950/40"
-            )}
+            onClick={() => setFoldedOpen((open) => !open)}
+            className="flex w-full items-center gap-2 border-t border-zinc-200 px-4 py-2.5 text-xs text-zinc-500 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/60"
           >
-            {active && <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-blue-600" />}
-            <div className="relative shrink-0">
-              {c.type === "dm" && c.peer ? (
-                <HoverProfileCard userId={c.peer.id} online={isOnline} fallback={{ name: c.peer.name, avatarUrl: c.peer.avatarUrl }}>
-                  <span className="block">
-                    {c.peer.avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.peer.avatarUrl} alt={c.peer.name} className="h-10 w-10 rounded-full object-cover" />
-                    ) : (
-                      <Avatar name={c.peer.name} size="md" />
-                    )}
-                  </span>
-                </HoverProfileCard>
-              ) : c.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={c.avatarUrl} alt={c.name ?? "群头像"} className="h-10 w-10 rounded-full object-cover" />
-              ) : (
-                <Avatar name="群" size="md" />
-              )}
-              {isOnline && (
-                <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-white dark:border-zinc-900" />
-              )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-medium truncate text-zinc-900 dark:text-zinc-100">{c.name}</span>
-                {c.lastMessage && (
-                  <span className="text-xs text-zinc-400 dark:text-zinc-500 shrink-0">{formatTime(c.lastMessage.createdAt)}</span>
+            {foldedOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            <span className="font-medium">折叠的聊天</span>
+            <span className="text-zinc-400 dark:text-zinc-500">{foldedConversations.length}</span>
+            {foldedUnread > 0 && (
+              <span
+                className={cn(
+                  "ml-auto rounded-full px-1.5 py-0.5 min-w-5 text-center leading-none",
+                  foldedMention ? "bg-red-500 text-white" : "bg-zinc-300 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300"
                 )}
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex-1 truncate text-sm text-zinc-500 dark:text-zinc-400">
-                  {c.hasMention && c.unreadCount > 0 && <span className="text-red-500">[有人@我] </span>}
-                  {preview(c, meId)}
-                </span>
-                {c.unreadCount > 0 && (
-                  <span className="shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-xs text-white min-w-5 text-center leading-none">
-                    {c.unreadCount > 99 ? "99+" : c.unreadCount}
-                  </span>
-                )}
-              </div>
-            </div>
+              >
+                {foldedUnread > 99 ? "99+" : foldedUnread}
+              </span>
+            )}
           </button>
-        );
-      })}
+          {foldedOpen &&
+            foldedConversations.map((conversation) => (
+              <ConversationItem
+                key={conversation.id}
+                conversation={conversation}
+                active={activeId === conversation.id}
+                online={online}
+                meId={meId}
+                onSelect={onSelect}
+                onOpenMenu={openMenu}
+              />
+            ))}
+        </>
+      )}
+      {menu && (
+        <ConversationContextMenu
+          conversation={menu.conversation}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          onTogglePin={onTogglePin}
+          onToggleFold={onToggleFold}
+          onCloseConversation={onClose}
+        />
+      )}
     </div>
   );
 }

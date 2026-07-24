@@ -36,6 +36,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     include: {
       sender: { select: { id: true, name: true, avatarUrl: true } },
       attachments: true,
+      reactions: { select: { emoji: true, userId: true } },
       replyTo: {
         select: {
           id: true,

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/db";
+import { getIo } from "@/lib/socket-server";
 
 export async function GET() {
   const session = await auth();
@@ -9,7 +10,7 @@ export async function GET() {
   const userId = session.user.id;
 
   const memberships = await prisma.conversationMember.findMany({
-    where: { userId },
+    where: { userId, closedAt: null },
     include: {
       conversation: {
         include: {
@@ -95,6 +96,9 @@ export async function GET() {
         lastMessage: c.messages[0] ?? null,
         unreadCount,
         hasMention: mentionCount > 0,
+        closedAt: m.closedAt,
+        foldedAt: m.foldedAt,
+        pinnedAt: m.pinnedAt,
         pendingInvites:
           c.type === "group" && m.role === "owner"
             ? pendingInviteRows
@@ -106,13 +110,24 @@ export async function GET() {
     })
   );
 
-  return NextResponse.json({ conversations });
+  const pinned = conversations.filter((c) => c.pinnedAt);
+  const unpinned = conversations.filter((c) => !c.pinnedAt);
+  return NextResponse.json({ conversations: [...pinned, ...unpinned] });
 }
 
 const createSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("dm"), userId: z.string() }),
   z.object({ type: z.literal("group"), name: z.string().min(1).max(50), memberIds: z.array(z.string()).min(1) }),
 ]);
+
+function notifyConversationCreated(memberIds: string[], conversationId: string) {
+  const io = getIo();
+  if (!io) return;
+  for (const memberId of memberIds) {
+    io.in(`user:${memberId}`).socketsJoin(`conv:${conversationId}`);
+    io.to(`user:${memberId}`).emit("conv:added", { conversationId });
+  }
+}
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -130,7 +145,15 @@ export async function POST(req: Request) {
 
     const dmKey = [meId, peerId].sort().join(":");
     const existing = await prisma.conversation.findUnique({ where: { dmKey } });
-    if (existing) return NextResponse.json({ id: existing.id });
+    if (existing) {
+      const member = await prisma.conversationMember.update({
+        where: { conversationId_userId: { conversationId: existing.id, userId: meId } },
+        data: { closedAt: null },
+        select: { closedAt: true, foldedAt: true, pinnedAt: true },
+      });
+      getIo()?.to(`user:${meId}`).emit("conv:state", { conversationId: existing.id, ...member });
+      return NextResponse.json({ id: existing.id });
+    }
 
     const friendship = await prisma.friendship.findUnique({ where: { pairKey: dmKey } });
     if (!friendship || friendship.status !== "accepted") {
@@ -144,6 +167,7 @@ export async function POST(req: Request) {
         members: { create: [{ userId: meId, role: "owner" }, { userId: peerId }] },
       },
     });
+    notifyConversationCreated([meId, peerId], conv.id);
     return NextResponse.json({ id: conv.id }, { status: 201 });
   }
 
@@ -168,5 +192,6 @@ export async function POST(req: Request) {
       },
     },
   });
+  notifyConversationCreated(ids, conv.id);
   return NextResponse.json({ id: conv.id }, { status: 201 });
 }

@@ -45,6 +45,27 @@ function imageSize(file: File): Promise<{ width: number; height: number } | null
   });
 }
 
+function videoMeta(file: File): Promise<{ width: number; height: number; duration: number } | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      URL.revokeObjectURL(url);
+      resolve({
+        width: video.videoWidth,
+        height: video.videoHeight,
+        duration: Math.round(video.duration),
+      });
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    video.src = url;
+  });
+}
+
 export default function MessageInput({
   conversationId,
   members,
@@ -216,6 +237,7 @@ export default function MessageInput({
     setUploading(true);
     for (const file of files) {
       const isImage = file.type.startsWith("image/");
+      const isVideo = file.type.startsWith("video/");
       const att = await uploadFile(file, file.name, file.type || "application/octet-stream");
       if (!att) {
         alert(`${file.name} 上传失败`);
@@ -228,6 +250,14 @@ export default function MessageInput({
           att.height = dim.height;
         }
         onSend({ type: "image", content: "", attachments: [att] });
+      } else if (isVideo) {
+        const meta = await videoMeta(file);
+        if (meta) {
+          att.width = meta.width;
+          att.height = meta.height;
+          att.duration = meta.duration;
+        }
+        onSend({ type: "video", content: "", attachments: [att] });
       } else {
         onSend({ type: "file", content: "", attachments: [att] });
       }

@@ -23,6 +23,8 @@ model User {
 
   memberships   ConversationMember[]
   messages      Message[]
+  reactions     Reaction[]
+  favorites     Favorite[]
   friendshipsRequested Friendship[] @relation("FriendshipRequested")
   friendshipsReceived  Friendship[] @relation("FriendshipReceived")
   groupInvitesSent     GroupInvite[] @relation("GroupInvitesSent")
@@ -69,6 +71,9 @@ model ConversationMember {
   userId          String
   role            String       @default("member") // "owner" | "member"
   lastReadAt      DateTime     @default(now())
+  closedAt        DateTime?
+  foldedAt        DateTime?
+  pinnedAt        DateTime?
   joinedAt        DateTime     @default(now())
 
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -82,11 +87,12 @@ model Message {
   id              String    @id @default(cuid())
   conversationId  String
   senderId        String
-  type            String    @default("text") // "text" | "image" | "file" | "audio" | "system"
+  type            String    @default("text") // "text" | "image" | "file" | "audio" | "video" | "system"
   content         String    @default("")
   replyToId       String?
   mentionIds      String[]
   recalledAt      DateTime?
+  editedAt        DateTime?
   createdAt       DateTime  @default(now())
 
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -94,6 +100,8 @@ model Message {
   replyTo         Message?     @relation("MessageReplies", fields: [replyToId], references: [id])
   replies         Message[]    @relation("MessageReplies")
   attachments     Attachment[]
+  reactions       Reaction[]
+  favorites       Favorite[]
 
   @@index([conversationId, createdAt])
 }
@@ -127,4 +135,31 @@ model Attachment {
   createdAt   DateTime @default(now())
 
   message     Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model Reaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  messageId String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, messageId])
+  @@index([userId, createdAt])
 }
