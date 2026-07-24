@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { signOut } from "next-auth/react";
-import { MessageSquarePlus, UserPlus, LogOut, Moon, Sun, MessagesSquare } from "lucide-react";
+import { MessageSquarePlus, UserPlus, LogOut, Moon, Sun, MessagesSquare, Users } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import { useDarkMode } from "@/lib/useDarkMode";
 import type { ConversationDTO, MessageDTO, UserLite } from "@/lib/types";
@@ -10,7 +10,9 @@ import ConversationList from "@/components/ConversationList";
 import ChatWindow from "@/components/ChatWindow";
 import NewChatDialog from "@/components/NewChatDialog";
 import FriendRequestsDialog from "@/components/FriendRequestsDialog";
+import FriendList from "@/components/FriendList";
 import Avatar from "@/components/Avatar";
+import { cn } from "@/lib/utils";
 
 export default function ChatApp({ me }: { me: UserLite }) {
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
@@ -19,6 +21,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
   const [showNewChat, setShowNewChat] = useState(false);
   const [showFriendRequests, setShowFriendRequests] = useState(false);
   const [requestCount, setRequestCount] = useState(0);
+  const [tab, setTab] = useState<"chats" | "friends">("chats");
   const { dark, toggle } = useDarkMode();
 
   const refresh = useCallback(async () => {
@@ -129,6 +132,23 @@ export default function ChatApp({ me }: { me: UserLite }) {
     setActiveId(id);
   }
 
+  async function handleOpenChat(userId: string) {
+    const res = await fetch("/api/conversations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "dm", userId }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error ?? "创建会话失败");
+      return;
+    }
+    const { id } = await res.json();
+    await refresh();
+    setTab("chats");
+    setActiveId(id);
+  }
+
   return (
     <div className="flex h-screen bg-zinc-100 dark:bg-zinc-950">
       <aside className="w-80 shrink-0 flex flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
@@ -173,13 +193,43 @@ export default function ChatApp({ me }: { me: UserLite }) {
             </button>
           </div>
         </header>
-        <ConversationList
-          conversations={conversations}
-          activeId={activeId}
-          online={online}
-          meId={me.id}
-          onSelect={handleSelect}
-        />
+        <div className="flex border-b border-zinc-200 dark:border-zinc-800">
+          <button
+            onClick={() => setTab("chats")}
+            className={cn(
+              "flex flex-1 items-center justify-center gap-1.5 py-2 text-sm transition-colors",
+              tab === "chats"
+                ? "border-b-2 border-blue-600 font-medium text-blue-600 dark:text-blue-400"
+                : "text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+            )}
+          >
+            <MessagesSquare className="h-4 w-4" />
+            聊天
+          </button>
+          <button
+            onClick={() => setTab("friends")}
+            className={cn(
+              "flex flex-1 items-center justify-center gap-1.5 py-2 text-sm transition-colors",
+              tab === "friends"
+                ? "border-b-2 border-blue-600 font-medium text-blue-600 dark:text-blue-400"
+                : "text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
+            )}
+          >
+            <Users className="h-4 w-4" />
+            好友
+          </button>
+        </div>
+        {tab === "chats" ? (
+          <ConversationList
+            conversations={conversations}
+            activeId={activeId}
+            online={online}
+            meId={me.id}
+            onSelect={handleSelect}
+          />
+        ) : (
+          <FriendList online={online} onOpenChat={handleOpenChat} />
+        )}
       </aside>
 
       <main className="flex-1 flex flex-col min-w-0">
