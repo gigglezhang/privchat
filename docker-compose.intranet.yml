@@ -65,6 +65,8 @@ services:
     # 同 postgres：老 Docker 引擎 seccomp 可能拦截 node(alpine) 的新系统调用
     security_opt:
       - seccomp:unconfined
+    # 覆盖镜像入口：直接调 node_modules/.bin，避免镜像内 pnpm/corepack 运行时联网查 npm registry（离线会超时）
+    entrypoint: ["sh", "-c", "node_modules/.bin/prisma migrate deploy && exec env NODE_ENV=production node_modules/.bin/tsx server/index.ts"]
     ports:
       - "3000:3000"
     environment:
