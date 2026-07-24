@@ -1,13 +1,23 @@
-# 内网离线部署用：app 改用预构建镜像、minio 固定版本、全部 pull_policy: never
-# 前置：已在本机 `docker load` 载入 postgres.tar / minio.tar / mc.tar / app.tar（见 scripts/intranet-deploy.sh）
-# 用法：docker compose -f docker-compose.intranet.yml up -d
-# 注意：内网不要执行 `up --build`，会因无网络失败。本文件已无 build 段。
+# 内网离线部署用（兼容 docker-compose v1，如 1.26.x；v2 也能跑）
+# 关键点：
+#  - 显式 version: "2.4"（v1 无 version 字段会误判成旧格式；2.4 支持 healthcheck + depends_on.condition）
+#  - 不用 pull_policy（v1 不支持；且镜像已 docker load 到本地，v1/v2 默认缺镜像才拉，不会联网）
+#  - 不用 depends_on.condition: service_completed_successfully（v1.26 不支持，1.28+/v2 才有）
+#  - 不用 ${VAR:-default} 插值（改由 env_file 提供，老版本解析更稳）
+# 前置：已在本机 `docker load` 载入 postgres.tar / minio.tar / mc.tar / app.tar
+# 用法（任选其一，脚本会自动判断）：
+#   docker compose -f docker-compose.intranet.yml up -d    # v2
+#   docker-compose -f docker-compose.intranet.yml up -d    # v1
+version: "2.4"
 
 services:
   postgres:
     image: postgres:16-alpine
-    pull_policy: never
     restart: unless-stopped
+    # 老 Docker 引擎(如 19.x/20.x)的默认 seccomp 会拦截 postgres(alpine musl)的新系统调用，
+    # 导致 initdb/postmaster 写 postmaster.pid 报 "Operation not permitted"。放开 seccomp 规避。
+    security_opt:
+      - seccomp:unconfined
     environment:
       POSTGRES_USER: snap
       POSTGRES_PASSWORD: snap
@@ -24,7 +34,6 @@ services:
 
   minio:
     image: minio/minio:RELEASE.2025-09-07T16-13-09Z
-    pull_policy: never
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -36,42 +45,41 @@ services:
     volumes:
       - miniodata:/data
 
+  # 建桶一次性任务：依赖 minio 启动后自旋重试直到 mc 连上，无需 minio 健康检查/curl
   minio-init:
     image: minio/mc:RELEASE.2025-08-13T08-35-41Z
-    pull_policy: never
     depends_on:
       - minio
     entrypoint: >
       /bin/sh -c "
-      sleep 3;
-      mc alias set local http://minio:9000 snap snapminio;
+      until mc alias set local http://minio:9000 snap snapminio; do echo 'wait minio...'; sleep 2; done;
       mc mb -p local/attachments || true;
       mc anonymous set download local/attachments;
+      echo 'minio bucket ready';
       "
     restart: "no"
 
   app:
     image: snapchat-app:latest
-    pull_policy: never
     restart: unless-stopped
+    # 同 postgres：老 Docker 引擎 seccomp 可能拦截 node(alpine) 的新系统调用
+    security_opt:
+      - seccomp:unconfined
     ports:
       - "3000:3000"
     environment:
       DATABASE_URL: postgresql://snap:snap@postgres:5432/snapchat
-      AUTH_SECRET: ${AUTH_SECRET:-dev-secret-change-me-in-production}
-      AUTH_URL: ${AUTH_URL:-http://localhost:3000}
       S3_ENDPOINT: http://minio:9000
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3_REGION: us-east-1
       S3_BUCKET: attachments
       S3_ACCESS_KEY: snap
       S3_SECRET_KEY: snapminio
-      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+    # AUTH_SECRET / AUTH_URL / S3_PUBLIC_ENDPOINT / NEXT_PUBLIC_APP_URL 由 .env 提供（见 .env.intranet.example）
+    env_file:
+      - .env
     depends_on:
       postgres:
         condition: service_healthy
-      minio-init:
-        condition: service_completed_successfully
 
 volumes:
   pgdata:
