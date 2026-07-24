@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { MessageSquare, UserRound, Pencil } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import type { UserProfileWithRelation } from "@/lib/types";
+import { displayName } from "@/lib/types";
 
 const TTL = 60_000;
 const cache = new Map<string, { data: UserProfileWithRelation; ts: number }>();
@@ -127,6 +128,7 @@ export default function HoverProfileCard({
   const avatarUrl = profile?.avatarUrl ?? fallback.avatarUrl ?? null;
   const self = isSelf ?? profile?.isSelf ?? false;
   const statusText = online === true ? "在线" : formatLastSeen(profile?.lastSeenAt);
+  const title = profile ? displayName(profile) : name;
 
   return (
     <span ref={triggerRef} onMouseEnter={onEnter} onMouseLeave={onLeave} className="inline-flex shrink-0">
@@ -150,13 +152,16 @@ export default function HoverProfileCard({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate font-semibold text-zinc-900 dark:text-zinc-100">{name}</span>
+                  <span className="truncate font-semibold text-zinc-900 dark:text-zinc-100">{title}</span>
                   {profile?.relation === "friend" && (
                     <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
                       好友
                     </span>
                   )}
                 </div>
+                {profile?.remark && (
+                  <div className="truncate text-xs text-zinc-400 dark:text-zinc-500">原名：{profile.name}</div>
+                )}
                 {profile?.username && (
                   <div className="truncate text-sm text-zinc-500 dark:text-zinc-400">@{profile.username}</div>
                 )}

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import type { SearchUser, UserLite } from "@/lib/types";
+import { displayName } from "@/lib/types";
 import { getSocket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import Avatar from "@/components/Avatar";
@@ -179,8 +180,11 @@ export default function NewChatDialog({
                   >
                     <Avatar name={u.name} avatarUrl={u.avatarUrl} size="sm" />
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-zinc-900 dark:text-zinc-100">{u.name}</div>
-                      <div className="truncate text-sm text-zinc-400 dark:text-zinc-500">{u.email}</div>
+                      <div className="font-medium text-zinc-900 dark:text-zinc-100">{displayName(u)}</div>
+                      <div className="truncate text-sm text-zinc-400 dark:text-zinc-500">
+                        {u.remark && <span className="text-zinc-400 dark:text-zinc-500">原名：{u.name} · </span>}
+                        {u.email}
+                      </div>
                     </div>
                     {checked && <span className="text-blue-600 dark:text-blue-400">✓</span>}
                   </button>

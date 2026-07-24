@@ -30,6 +30,7 @@ export default function FriendList({
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/friends");
@@ -43,6 +44,29 @@ export default function FriendList({
 
   useSocketEvent("friend:accepted", () => void load());
   useSocketEvent("friend:removed", () => void load());
+
+  function startEdit(u: UserLite) {
+    setEditingId(u.id);
+    setDraft(u.remark ?? "");
+  }
+
+  async function saveRemark(u: UserLite) {
+    const remark = draft.trim();
+    setSavingId(u.id);
+    const res = await fetch(`/api/friends/${u.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ remark: remark || null }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setSavingId(null);
+    if (!res.ok) {
+      alert(data.error ?? "保存备注失败");
+      return;
+    }
+    setFriends((prev) => prev.map((f) => (f.id === u.id ? { ...f, remark: remark || null } : f)));
+    setEditingId(null);
+  }
 
   function remove(u: UserLite) {
     if (!confirm(`确定删除好友 ${displayName(u)} 吗？已有私聊会话会保留。`)) return;
@@ -66,28 +90,8 @@ export default function FriendList({
       )}
       {friends.map((f) => {
         const isOnline = online.has(f.id);
-  async function saveRemark(u: UserLite) {
-    const remark = draft.trim();
-    const res = await fetch(`/api/friends/${u.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ remark: remark || null }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) {
-      alert(data.error ?? "保存备注失败");
-      return;
-    }
-    setFriends((prev) => prev.map((f) => (f.id === u.id ? { ...f, remark: remark || null } : f)));
-    setEditingId(null);
-  }
-
-  function remove2(u: UserLite) {
-    remove(u);
-  }
-  void remove2;
-
-  return (
+        const editing = editingId === f.id;
+        return (
           <div
             key={f.id}
             className="group relative flex w-full items-center gap-3 px-4 py-3 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
@@ -100,22 +104,66 @@ export default function FriendList({
                 )}
               </Link>
             </HoverProfileCard>
-            <button onClick={() => onOpenChat(f.id)} className="flex flex-1 min-w-0 items-center text-left">
-              <div className="flex-1 min-w-0">
-                <div className="truncate font-medium text-zinc-900 dark:text-zinc-100">{f.name}</div>
-                <div className="truncate text-sm text-zinc-500 dark:text-zinc-400">
-                  {isOnline ? "在线" : formatLastSeen(f.lastSeenAt)}
-                </div>
+            {editing ? (
+              <div className="flex flex-1 items-center gap-1.5">
+                <input
+                  autoFocus
+                  value={draft}
+                  maxLength={30}
+                  placeholder={f.name}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void saveRemark(f);
+                    if (e.key === "Escape") setEditingId(null);
+                  }}
+                  className="w-full rounded border border-blue-500 bg-white px-2 py-1 text-sm text-zinc-900 outline-none dark:bg-zinc-800 dark:text-zinc-100"
+                />
+                <button
+                  onClick={() => void saveRemark(f)}
+                  disabled={savingId === f.id}
+                  title="保存"
+                  className="shrink-0 rounded p-1 text-blue-600 hover:bg-blue-50 disabled:opacity-40 dark:hover:bg-blue-950"
+                >
+                  <Check className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => setEditingId(null)}
+                  title="取消"
+                  className="shrink-0 rounded p-1 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-            </button>
-            <button
-              onClick={() => remove(f)}
-              disabled={removingId === f.id}
-              title="删除好友"
-              className="shrink-0 rounded-lg p-1.5 text-zinc-400 opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100 disabled:opacity-40 dark:text-zinc-500"
-            >
-              <UserMinus className="h-4 w-4" />
-            </button>
+            ) : (
+              <button onClick={() => onOpenChat(f.id)} className="flex flex-1 min-w-0 items-center text-left">
+                <div className="flex-1 min-w-0">
+                  <div className="truncate font-medium text-zinc-900 dark:text-zinc-100">{displayName(f)}</div>
+                  <div className="truncate text-sm text-zinc-500 dark:text-zinc-400">
+                    {f.remark && <span className="text-zinc-400 dark:text-zinc-500">原名：{f.name} · </span>}
+                    {isOnline ? "在线" : formatLastSeen(f.lastSeenAt)}
+                  </div>
+                </div>
+              </button>
+            )}
+            <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+              {!editing && (
+                <button
+                  onClick={() => startEdit(f)}
+                  title="设置备注"
+                  className="rounded-lg p-1.5 text-zinc-400 hover:text-blue-600 dark:text-zinc-500 dark:hover:text-blue-400"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                onClick={() => remove(f)}
+                disabled={removingId === f.id}
+                title="删除好友"
+                className="rounded-lg p-1.5 text-zinc-400 hover:text-red-500 disabled:opacity-40 dark:text-zinc-500"
+              >
+                <UserMinus className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         );
       })}
