@@ -1,5 +1,5 @@
 # 内网离线部署用：app 改用预构建镜像、minio 固定版本、全部 pull_policy: never
-# 前置：已在本机 `docker load < snapchat-images.tar.gz`
+# 前置：已在本机 `docker load` 载入 postgres.tar / minio.tar / mc.tar / app.tar（见 scripts/intranet-deploy.sh）
 # 用法：docker compose -f docker-compose.intranet.yml up -d
 # 注意：内网不要执行 `up --build`，会因无网络失败。本文件已无 build 段。
 

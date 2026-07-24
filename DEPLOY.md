@@ -38,17 +38,20 @@ cd ~/snapchat
 ./scripts/build-offline-images.sh
 ```
 
-脚本会：拉 3 个基础镜像 → `docker build` app → `docker save | gzip` → 生成 sha256。
-产物：`snapchat-images.tar.gz` + `snapchat-images.tar.gz.sha256`。
+脚本会：拉 3 个基础镜像 → `docker build` app → 逐个 `docker save` 导出 4 个 tar（不合并、不压缩）→ 生成 sha256。
+产物：`postgres.tar`、`minio.tar`、`mc.tar`、`app.tar` + `images.sha256`。
 
 ## 2. 传到内网机
 
-把以下 5 个文件拷到内网机同一目录（如 `/opt/snapchat/`），保持结构：
+把以下 8 个文件拷到内网机同一目录（如 `/opt/snapchat/`），保持结构：
 
 ```
 /opt/snapchat/
-├── snapchat-images.tar.gz
-├── snapchat-images.tar.gz.sha256
+├── postgres.tar
+├── minio.tar
+├── mc.tar
+├── app.tar
+├── images.sha256
 ├── docker-compose.intranet.yml
 ├── .env.intranet.example
 └── scripts/intranet-deploy.sh

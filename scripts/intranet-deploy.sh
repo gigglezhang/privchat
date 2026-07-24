@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # 内网 Linux amd64 机器上执行。前置：已装 Docker Engine + compose 插件。
 # 本脚本与以下文件须放在同一目录（默认结构）：
-#   ./snapchat-images.tar.gz
-#   ./snapchat-images.tar.gz.sha256
+#   ./postgres.tar ./minio.tar ./mc.tar ./app.tar ./images.sha256
 #   ./docker-compose.intranet.yml
 #   ./scripts/intranet-deploy.sh
 # 用法：bash scripts/intranet-deploy.sh
@@ -13,13 +12,13 @@ DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DEPLOY_DIR"
 
 COMPOSE_FILE="docker-compose.intranet.yml"
-TAR="snapchat-images.tar.gz"
-SHA="snapchat-images.tar.gz.sha256"
+SHA="images.sha256"
+TARS=(postgres.tar minio.tar mc.tar app.tar)
 
 echo "==> 0/5 前置检查：docker / compose / 文件"
 command -v docker >/dev/null || { echo "未找到 docker，请先安装 Docker Engine"; exit 1; }
 docker compose version >/dev/null 2>&1 || { echo "未找到 docker compose 插件"; exit 1; }
-for f in "$TAR" "$SHA" "$COMPOSE_FILE"; do
+for f in "${TARS[@]}" "$SHA" "$COMPOSE_FILE"; do
   [ -f "$f" ] || { echo "缺少文件：$f（在 $DEPLOY_DIR）"; exit 1; }
 done
 
@@ -27,7 +26,10 @@ echo "==> 1/5 校验镜像包完整性 (sha256)"
 sha256sum -c "$SHA"
 
 echo "==> 2/5 载入镜像 (docker load)"
-gunzip -c "$TAR" | docker load
+for f in "${TARS[@]}"; do
+  echo "  loading $f"
+  docker load -i "$f"
+done
 
 echo "==> 3/5 确认镜像就位"
 docker images | grep -E 'postgres:16-alpine|minio/minio|minio/mc|snapchat-app' || true
