@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { UserMinus } from "lucide-react";
+import Link from "next/link";
+import { UserMinus, Pencil, Check, X } from "lucide-react";
 import type { UserLite } from "@/lib/types";
+import { displayName } from "@/lib/types";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import Avatar from "@/components/Avatar";
+import HoverProfileCard from "@/components/UserHoverCard";
 
 function formatLastSeen(iso?: string | null) {
   if (!iso) return "离线";
@@ -25,6 +28,8 @@ export default function FriendList({
 }) {
   const [friends, setFriends] = useState<UserLite[]>([]);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
 
   const load = useCallback(async () => {
     const res = await fetch("/api/friends");
@@ -40,7 +45,7 @@ export default function FriendList({
   useSocketEvent("friend:removed", () => void load());
 
   function remove(u: UserLite) {
-    if (!confirm(`确定删除好友 ${u.name} 吗？已有私聊会话会保留。`)) return;
+    if (!confirm(`确定删除好友 ${displayName(u)} 吗？已有私聊会话会保留。`)) return;
     setRemovingId(u.id);
     getSocket().emit("friend:remove", { userId: u.id }, (ack: { error?: string }) => {
       setRemovingId(null);
@@ -61,18 +66,41 @@ export default function FriendList({
       )}
       {friends.map((f) => {
         const isOnline = online.has(f.id);
-        return (
+  async function saveRemark(u: UserLite) {
+    const remark = draft.trim();
+    const res = await fetch(`/api/friends/${u.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ remark: remark || null }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      alert(data.error ?? "保存备注失败");
+      return;
+    }
+    setFriends((prev) => prev.map((f) => (f.id === u.id ? { ...f, remark: remark || null } : f)));
+    setEditingId(null);
+  }
+
+  function remove2(u: UserLite) {
+    remove(u);
+  }
+  void remove2;
+
+  return (
           <div
             key={f.id}
             className="group relative flex w-full items-center gap-3 px-4 py-3 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
           >
-            <button onClick={() => onOpenChat(f.id)} className="flex flex-1 min-w-0 items-center gap-3 text-left">
-              <div className="relative shrink-0">
-                <Avatar name={f.name} size="md" />
+            <HoverProfileCard userId={f.id} online={isOnline} fallback={{ name: f.name, avatarUrl: f.avatarUrl }}>
+              <Link href={`/users/${f.id}`} title="查看资料" className="relative block shrink-0">
+                <Avatar name={f.name} avatarUrl={f.avatarUrl} size="md" />
                 {isOnline && (
                   <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-white dark:border-zinc-900" />
                 )}
-              </div>
+              </Link>
+            </HoverProfileCard>
+            <button onClick={() => onOpenChat(f.id)} className="flex flex-1 min-w-0 items-center text-left">
               <div className="flex-1 min-w-0">
                 <div className="truncate font-medium text-zinc-900 dark:text-zinc-100">{f.name}</div>
                 <div className="truncate text-sm text-zinc-500 dark:text-zinc-400">

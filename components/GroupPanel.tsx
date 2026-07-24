@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { X } from "lucide-react";
 import type { ConversationDTO, UserLite } from "@/lib/types";
 import { getSocket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import Avatar from "@/components/Avatar";
+import HoverProfileCard from "@/components/UserHoverCard";
 
 type Ack = { error?: string; ok?: boolean; added?: boolean; pending?: boolean };
 
@@ -256,7 +258,7 @@ export default function GroupPanel({
                         checked && "bg-blue-50 dark:bg-blue-950/40"
                       )}
                     >
-                      <Avatar name={f.name} size="xs" />
+                      <Avatar name={f.name} avatarUrl={f.avatarUrl} size="xs" />
                       <span className="flex-1 truncate">{f.name}</span>
                       {checked && <span className="text-blue-600 dark:text-blue-400">✓</span>}
                     </button>
@@ -279,16 +281,23 @@ export default function GroupPanel({
 
           {conversation.members.map((m) => (
             <div key={m.userId} className="flex items-center gap-2 py-1.5">
-              <div className="relative">
-                <Avatar name={m.user.name} size="sm" />
-                {online.has(m.userId) && (
-                  <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white dark:border-zinc-900" />
-                )}
-              </div>
-              <span className="flex-1 truncate text-sm text-zinc-900 dark:text-zinc-100">
+              <HoverProfileCard
+                userId={m.userId}
+                online={online.has(m.userId)}
+                isSelf={m.userId === me.id}
+                fallback={{ name: m.user.name, avatarUrl: m.user.avatarUrl }}
+              >
+                <Link href={`/users/${m.userId}`} title="查看资料" className="relative block shrink-0">
+                  <Avatar name={m.user.name} avatarUrl={m.user.avatarUrl} size="sm" />
+                  {online.has(m.userId) && (
+                    <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-green-500 border-2 border-white dark:border-zinc-900" />
+                  )}
+                </Link>
+              </HoverProfileCard>
+              <Link href={`/users/${m.userId}`} className="flex-1 truncate text-sm text-zinc-900 hover:underline dark:text-zinc-100">
                 {m.user.name}
                 {m.userId === me.id && <span className="text-zinc-400 dark:text-zinc-500">（我）</span>}
-              </span>
+              </Link>
               {m.role === "owner" && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">群主</span>}
               {isOwner && m.userId !== me.id && (
                 <button onClick={() => removeMember(m.user)} className="text-xs text-zinc-400 hover:text-red-500">移出</button>

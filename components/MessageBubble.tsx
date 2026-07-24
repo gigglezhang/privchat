@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Reply, Undo2 } from "lucide-react";
 import type { MessageDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import Avatar from "@/components/Avatar";
+import HoverProfileCard from "@/components/UserHoverCard";
 import Lightbox from "@/components/Lightbox";
 
 function formatSize(bytes: number) {
@@ -134,7 +136,11 @@ export default function MessageBubble({
       onMouseLeave={() => setHover(false)}
     >
       {showAvatar ? (
-        <Avatar name={m.sender.name} size="sm" />
+        <HoverProfileCard userId={m.senderId} isSelf={isOwn} fallback={{ name: m.sender.name, avatarUrl: m.sender.avatarUrl }}>
+          <Link href={`/users/${m.senderId}`} title="查看资料" className="block shrink-0">
+            <Avatar name={m.sender.name} avatarUrl={m.sender.avatarUrl} size="sm" />
+          </Link>
+        </HoverProfileCard>
       ) : (
         <div className="w-8 shrink-0" />
       )}

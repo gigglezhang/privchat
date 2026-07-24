@@ -1,9 +1,38 @@
 export type UserLite = {
   id: string;
   name: string;
+  username?: string | null;
   email?: string;
   avatarUrl: string | null;
   lastSeenAt?: string | null;
+  remark?: string | null;
+};
+
+export function displayName(u: { name: string; remark?: string | null }) {
+  return u.remark || u.name;
+}
+
+export type Gender = "male" | "female" | "secret";
+
+export type UserProfile = {
+  id: string;
+  name: string;
+  username: string | null;
+  email: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  gender: Gender | null;
+  birthday: string | null;
+  region: string | null;
+  lastSeenAt: string | null;
+  createdAt: string;
+};
+
+export type UserProfileWithRelation = UserProfile & {
+  relation: FriendRelation;
+  requestId: string | null;
+  isSelf: boolean;
+  remark: string | null;
 };
 
 export type AttachmentDTO = {

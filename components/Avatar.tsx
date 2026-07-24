@@ -23,23 +23,37 @@ function hashName(name: string) {
 
 export default function Avatar({
   name,
+  avatarUrl,
   size = "md",
   className,
 }: {
   name: string;
+  avatarUrl?: string | null;
   size?: "xs" | "sm" | "md" | "lg";
   className?: string;
 }) {
   const palette = PALETTES[hashName(name) % PALETTES.length];
+  const sizeClass = cn(
+    size === "xs" && "h-6 w-6 text-xs",
+    size === "sm" && "h-8 w-8 text-xs",
+    size === "md" && "h-10 w-10 text-sm",
+    size === "lg" && "h-16 w-16 text-xl"
+  );
+  if (avatarUrl) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name}
+        className={cn("shrink-0 rounded-full object-cover select-none", sizeClass, className)}
+      />
+    );
+  }
   return (
     <div
       className={cn(
         "flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br font-medium text-white select-none",
         palette,
-        size === "xs" && "h-6 w-6 text-xs",
-        size === "sm" && "h-8 w-8 text-xs",
-        size === "md" && "h-10 w-10 text-sm",
-        size === "lg" && "h-16 w-16 text-xl",
+        sizeClass,
         className
       )}
     >

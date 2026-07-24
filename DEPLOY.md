@@ -63,11 +63,8 @@ cd ~/snapchat
 
 ### 3.1 准备环境变量
 
-```bash
-cd /opt/snapchat
-cp .env.intranet.example .env   # 若该文件一并带了过来；否则手写
-# 编辑 .env，把 <内网IP> 换成实际地址，AUTH_SECRET 建议换成强随机值
-```
+部署脚本会在 `.env` 不存在时自动 `cp .env.intranet.example .env`（默认 localhost，可直接跑）。
+若要从**其他机器**访问，先编辑 `.env` 把三处 `localhost` 换成内网 IP（`AUTH_URL` / `S3_PUBLIC_ENDPOINT` / `NEXT_PUBLIC_APP_URL`），`AUTH_SECRET` 建议换成强随机值（`openssl rand -base64 32`）。
 
 ### 3.2 一键部署
 
@@ -75,11 +72,14 @@ cp .env.intranet.example .env   # 若该文件一并带了过来；否则手写
 bash scripts/intranet-deploy.sh
 ```
 
-脚本会：校验 sha256 → `docker load` → `compose up -d` → 打印状态与日志 → HTTP 冒烟。
+脚本会：自动判断 compose 命令（`docker compose` v2 优先，退而 `docker-compose` v1）→ 校验 sha256 → `docker load` → `compose up -d` → 打印状态与日志 → HTTP 冒烟。
+
+> 兼容性：`docker-compose.intranet.yml` 用 `version: "2.4"` + `env_file`，**同时兼容 docker-compose v1（如 1.26.x）和 docker compose v2**，无需在内网机升级 compose。
 
 ### 3.3 手动验证
 
 ```bash
+# 二选一：docker compose（v2）或 docker-compose（v1），脚本已自动判断
 docker compose -f docker-compose.intranet.yml ps
 curl -fsS http://localhost:3000/login
 docker compose -f docker-compose.intranet.yml logs -f app
@@ -94,16 +94,17 @@ app 容器启动时 `docker-entrypoint.sh` 会自动 `prisma migrate deploy`，�
 
 ## 5. 注意事项
 
-- **内网机不要执行 `up --build` 或 `docker compose build`**：无网络会失败。compose 文件已无 `build` 段且全 `pull_policy: never`。
+- **内网机不要执行 `up --build` 或 `build`**：无网络会失败。compose 文件无 `build` 段；镜像已 `docker load` 到本地，缺镜像才拉的默认行为不会触发联网。
+- **兼容老 compose**：compose 文件用 `version: "2.4"` + `env_file`，未用 `pull_policy` / `service_completed_successfully` / `${VAR:-default}` 这些 v1（1.26.x）不支持的语法。app 启动不需等待建桶（bucket 仅上传附件时才用，minio-init 自旋重试异步完成）。
 - **端口**：3000 / 5432 / 9000 / 9001。
 - **数据持久化**：named volumes `snapchat_pgdata`、`snapchat_miniodata`，重建容器数据不丢。
-- **升级**：在构建机重新跑 `build-offline-images.sh` → 拷进来 → 内网 `docker load` → `docker compose -f docker-compose.intranet.yml up -d`（会重建 app 容器，数据保留）。
+- **升级**：在构建机重新跑 `build-offline-images.sh` → 拷进来 → 内网 `docker load` → `compose up -d`（会重建 app 容器，数据保留）。
 
 ## 6. 文件清单
 
 | 文件 | 用途 |
 |---|---|
-| `docker-compose.intranet.yml` | 内网部署编排（app 用预构建镜像、minio 固定版本、`pull_policy: never`） |
+| `docker-compose.intranet.yml` | 内网部署编排（`version: "2.4"` + `env_file`，兼容 compose v1/v2；app 用预构建镜像、minio 固定版本） |
 | `scripts/build-offline-images.sh` | 构建机：pull+build+save+sha256 |
-| `scripts/intranet-deploy.sh` | 内网机：校验+load+up+冒烟 |
+| `scripts/intranet-deploy.sh` | 内网机：自动识别 compose(v1/v2)+校验+load+up+冒烟 |
 | `.env.intranet.example` | 内网环境变量模板 |

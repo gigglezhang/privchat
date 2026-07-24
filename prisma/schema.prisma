@@ -10,9 +10,14 @@ datasource db {
 model User {
   id            String    @id @default(cuid())
   email         String    @unique
+  username      String?   @unique
   name          String
   passwordHash  String
   avatarUrl     String?
+  bio           String?
+  gender        String?   // "male" | "female" | "secret"
+  birthday      DateTime?
+  region        String?
   lastSeenAt    DateTime?
   createdAt     DateTime  @default(now())
 
@@ -25,13 +30,15 @@ model User {
 }
 
 model Friendship {
-  id          String    @id @default(cuid())
-  requesterId String
-  addresseeId String
-  status      String    @default("pending") // "pending" | "accepted"
-  pairKey     String    @unique // two userIds sorted, prevents duplicate pair in either direction
-  createdAt   DateTime  @default(now())
-  respondedAt DateTime?
+  id              String    @id @default(cuid())
+  requesterId     String
+  addresseeId     String
+  status          String    @default("pending") // "pending" | "accepted"
+  pairKey         String    @unique // two userIds sorted, prevents duplicate pair in either direction
+  requesterRemark String?   // requester 对 addressee 的备注
+  addresseeRemark String?   // addressee 对 requester 的备注
+  createdAt       DateTime  @default(now())
+  respondedAt     DateTime?
 
   requester   User @relation("FriendshipRequested", fields: [requesterId], references: [id], onDelete: Cascade)
   addressee   User @relation("FriendshipReceived", fields: [addresseeId], references: [id], onDelete: Cascade)

@@ -1,0 +1,238 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, MessageSquare, UserPlus, Loader2, Check, Clock } from "lucide-react";
+import Avatar from "@/components/Avatar";
+import { getSocket, useSocketEvent } from "@/lib/socket";
+import type { UserProfileWithRelation } from "@/lib/types";
+
+function formatLastSeen(iso?: string | null) {
+  if (!iso) return "离线";
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  return sameDay
+    ? `最后在线 ${d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
+    : `最后在线 ${d.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}`;
+}
+
+const GENDER_LABEL: Record<string, string> = { male: "男", female: "女", secret: "保密" };
+
+export default function PublicProfileClient({ userId }: { userId: string }) {
+  const router = useRouter();
+  const [user, setUser] = useState<UserProfileWithRelation | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState<Set<string>>(new Set());
+
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/users/${userId}`);
+    if (res.status === 404) {
+      setNotFound(true);
+      return;
+    }
+    if (res.ok) {
+      const data = (await res.json()) as { user: UserProfileWithRelation };
+      setUser(data.user);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    getSocket();
+    const t = setTimeout(() => void load(), 0);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  useSocketEvent("presence:list", (ids: string[]) => setOnline(new Set(ids)));
+  useSocketEvent("presence:update", ({ userId: uid, online: on }: { userId: string; online: boolean }) => {
+    setOnline((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(uid);
+      else next.delete(uid);
+      return next;
+    });
+  });
+  useSocketEvent("friend:accepted", () => void load());
+
+  async function openChat() {
+    setBusy(true);
+    const res = await fetch("/api/conversations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "dm", userId }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+    setBusy(false);
+    if (!res.ok || !data.id) {
+      alert(data.error ?? "创建会话失败");
+      return;
+    }
+    router.push(`/?c=${data.id}`);
+  }
+
+  function addFriend() {
+    setBusy(true);
+    getSocket().emit("friend:request", { toUserId: userId }, (ack: { error?: string; autoAccepted?: boolean }) => {
+      setBusy(false);
+      if (ack?.error) {
+        alert(ack.error);
+        return;
+      }
+      void load();
+    });
+  }
+
+  function acceptRequest(requestId: string) {
+    setBusy(true);
+    getSocket().emit("friend:respond", { requestId, action: "accept" }, (ack: { error?: string }) => {
+      setBusy(false);
+      if (ack?.error) {
+        alert(ack.error);
+        return;
+      }
+      void load();
+    });
+  }
+
+  if (notFound) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-100 dark:bg-zinc-950">
+        <p className="text-zinc-500 dark:text-zinc-400">用户不存在</p>
+        <Link href="/" className="text-sm text-blue-600 hover:underline dark:text-blue-400">
+          返回首页
+        </Link>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-100 dark:bg-zinc-950">
+        <Loader2 className="h-6 w-6 animate-spin text-zinc-400" />
+      </div>
+    );
+  }
+
+  const isOnline = online.has(user.id);
+
+  return (
+    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950">
+      <div className="mx-auto max-w-xl px-4 py-6">
+        <header className="mb-4 flex items-center gap-3">
+          <button
+            onClick={() => router.back()}
+            className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">用户资料</h1>
+        </header>
+
+        <section className="mb-4 flex flex-col items-center gap-3 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="relative">
+            <Avatar name={user.name} avatarUrl={user.avatarUrl} size="lg" className="h-24 w-24 text-3xl" />
+            {isOnline && (
+              <span className="absolute bottom-1 right-1 h-4 w-4 rounded-full border-2 border-white bg-green-500 dark:border-zinc-900" />
+            )}
+          </div>
+          <div className="text-center">
+            <div className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">{user.name}</div>
+            {user.username && <div className="text-sm text-zinc-500 dark:text-zinc-400">@{user.username}</div>}
+          </div>
+          <div className="text-sm text-zinc-500 dark:text-zinc-400">
+            {isOnline ? <span className="text-green-600 dark:text-green-400">在线</span> : formatLastSeen(user.lastSeenAt)}
+          </div>
+          {user.bio && (
+            <p className="max-w-sm text-center text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-300">{user.bio}</p>
+          )}
+
+          <div className="mt-2 flex gap-2">
+            {user.isSelf ? (
+              <Link
+                href="/profile"
+                className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+              >
+                编辑资料
+              </Link>
+            ) : (
+              <>
+                {(user.relation === "friend" || user.relation === "none") && (
+                  <button
+                    onClick={() => void openChat()}
+                    disabled={busy}
+                    className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    <MessageSquare className="h-4 w-4" />
+                    发消息
+                  </button>
+                )}
+                {user.relation === "none" && (
+                  <button
+                    onClick={addFriend}
+                    disabled={busy}
+                    className="flex items-center gap-1.5 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    加好友
+                  </button>
+                )}
+                {user.relation === "pending_sent" && (
+                  <span className="flex items-center gap-1.5 rounded-lg border border-zinc-300 px-4 py-2 text-sm text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                    <Clock className="h-4 w-4" />
+                    等待对方通过
+                  </span>
+                )}
+                {user.relation === "pending_received" && user.requestId && (
+                  <button
+                    onClick={() => acceptRequest(user.requestId!)}
+                    disabled={busy}
+                    className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    <Check className="h-4 w-4" />
+                    通过好友请求
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+          <h2 className="mb-4 text-sm font-medium text-zinc-900 dark:text-zinc-100">详细信息</h2>
+          <dl className="flex flex-col gap-3 text-sm">
+            <div className="flex justify-between">
+              <dt className="text-zinc-500 dark:text-zinc-400">邮箱</dt>
+              <dd className="text-zinc-900 dark:text-zinc-100">{user.email}</dd>
+            </div>
+            {user.gender && (
+              <div className="flex justify-between">
+                <dt className="text-zinc-500 dark:text-zinc-400">性别</dt>
+                <dd className="text-zinc-900 dark:text-zinc-100">{GENDER_LABEL[user.gender] ?? user.gender}</dd>
+              </div>
+            )}
+            {user.birthday && (
+              <div className="flex justify-between">
+                <dt className="text-zinc-500 dark:text-zinc-400">生日</dt>
+                <dd className="text-zinc-900 dark:text-zinc-100">
+                  {new Date(user.birthday).toLocaleDateString("zh-CN")}
+                </dd>
+              </div>
+            )}
+            {user.region && (
+              <div className="flex justify-between">
+                <dt className="text-zinc-500 dark:text-zinc-400">地区</dt>
+                <dd className="text-zinc-900 dark:text-zinc-100">{user.region}</dd>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <dt className="text-zinc-500 dark:text-zinc-400">注册时间</dt>
+              <dd className="text-zinc-900 dark:text-zinc-100">{new Date(user.createdAt).toLocaleDateString("zh-CN")}</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+    </div>
+  );
+}

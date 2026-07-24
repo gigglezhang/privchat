@@ -31,16 +31,28 @@ export async function GET() {
   const ownedGroupIds = memberships
     .filter((m) => m.conversation.type === "group" && m.role === "owner")
     .map((m) => m.conversationId);
-  const pendingInviteRows = ownedGroupIds.length
-    ? await prisma.groupInvite.findMany({
-        where: { conversationId: { in: ownedGroupIds } },
-        include: {
-          inviter: { select: { id: true, name: true, email: true, avatarUrl: true, lastSeenAt: true } },
-          invitee: { select: { id: true, name: true, email: true, avatarUrl: true, lastSeenAt: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      })
-    : [];
+  const [pendingInviteRows, friendships] = await Promise.all([
+    ownedGroupIds.length
+      ? prisma.groupInvite.findMany({
+          where: { conversationId: { in: ownedGroupIds } },
+          include: {
+            inviter: { select: { id: true, name: true, email: true, avatarUrl: true, lastSeenAt: true } },
+            invitee: { select: { id: true, name: true, email: true, avatarUrl: true, lastSeenAt: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : [],
+    prisma.friendship.findMany({
+      where: { status: "accepted", OR: [{ requesterId: userId }, { addresseeId: userId }] },
+    }),
+  ]);
+  const remarkByFriendId = new Map(
+    friendships.map((f) =>
+      f.requesterId === userId
+        ? [f.addresseeId, f.requesterRemark] as const
+        : [f.requesterId, f.addresseeRemark] as const
+    )
+  );
 
   const conversations = await Promise.all(
     memberships.map(async (m) => {
@@ -64,11 +76,13 @@ export async function GET() {
           },
         }),
       ]);
-      const peer = c.type === "dm" ? c.members.find((mm) => mm.userId !== userId)?.user ?? null : null;
+      const peerUser = c.type === "dm" ? c.members.find((mm) => mm.userId !== userId)?.user ?? null : null;
+      const peerRemark = peerUser ? remarkByFriendId.get(peerUser.id) ?? null : null;
+      const peer = peerUser ? { ...peerUser, remark: peerRemark } : null;
       return {
         id: c.id,
         type: c.type,
-        name: c.type === "group" ? c.name : peer?.name ?? "未知用户",
+        name: c.type === "group" ? c.name : peerRemark ?? peerUser?.name ?? "未知用户",
         avatarUrl: c.type === "group" ? c.avatarUrl : peer?.avatarUrl ?? null,
         announcement: c.announcement,
         peer,

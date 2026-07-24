@@ -3,6 +3,7 @@
 import type { ConversationDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import Avatar from "@/components/Avatar";
+import HoverProfileCard from "@/components/UserHoverCard";
 
 function formatTime(iso: string) {
   const d = new Date(iso);
@@ -57,11 +58,22 @@ export default function ConversationList({
           >
             {active && <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-blue-600" />}
             <div className="relative shrink-0">
-              {c.avatarUrl ? (
+              {c.type === "dm" && c.peer ? (
+                <HoverProfileCard userId={c.peer.id} online={isOnline} fallback={{ name: c.peer.name, avatarUrl: c.peer.avatarUrl }}>
+                  <span className="block">
+                    {c.peer.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={c.peer.avatarUrl} alt={c.peer.name} className="h-10 w-10 rounded-full object-cover" />
+                    ) : (
+                      <Avatar name={c.peer.name} size="md" />
+                    )}
+                  </span>
+                </HoverProfileCard>
+              ) : c.avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={c.avatarUrl} alt={c.name ?? "群头像"} className="h-10 w-10 rounded-full object-cover" />
               ) : (
-                <Avatar name={c.type === "group" ? "群" : (c.name ?? "?")} size="md" />
+                <Avatar name="群" size="md" />
               )}
               {isOnline && (
                 <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-white dark:border-zinc-900" />

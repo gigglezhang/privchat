@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { X } from "lucide-react";
 import type { SearchUser, UserLite } from "@/lib/types";
 import { getSocket } from "@/lib/socket";
@@ -176,7 +177,7 @@ export default function NewChatDialog({
                       checked && "bg-blue-50 dark:bg-blue-950/40"
                     )}
                   >
-                    <Avatar name={u.name} size="sm" />
+                    <Avatar name={u.name} avatarUrl={u.avatarUrl} size="sm" />
                     <div className="flex-1 min-w-0">
                       <div className="font-medium text-zinc-900 dark:text-zinc-100">{u.name}</div>
                       <div className="truncate text-sm text-zinc-400 dark:text-zinc-500">{u.email}</div>
@@ -217,18 +218,22 @@ export default function NewChatDialog({
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="按昵称或邮箱搜索用户…"
+              placeholder="按昵称、用户名或邮箱搜索用户…"
               className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-zinc-900 outline-none transition-shadow focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100"
             />
 
             <div className="mt-3 max-h-64 overflow-y-auto">
               {users.map((u) => (
                 <div key={u.id} className="flex w-full items-center gap-3 rounded-lg px-3 py-2">
-                  <Avatar name={u.name} size="sm" />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-zinc-900 dark:text-zinc-100">{u.name}</div>
-                    <div className="truncate text-sm text-zinc-400 dark:text-zinc-500">{u.email}</div>
-                  </div>
+                  <Link href={`/users/${u.id}`} title="查看资料" className="flex flex-1 min-w-0 items-center gap-3">
+                    <Avatar name={u.name} avatarUrl={u.avatarUrl} size="sm" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-zinc-900 dark:text-zinc-100">{u.name}</div>
+                      <div className="truncate text-sm text-zinc-400 dark:text-zinc-500">
+                        {u.username ? `@${u.username} · ` : ""}{u.email}
+                      </div>
+                    </div>
+                  </Link>
                   {u.relation === "none" && (
                     <button
                       onClick={() => sendRequest(u)}

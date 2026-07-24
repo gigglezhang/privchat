@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 
@@ -8,6 +9,21 @@ const schema = z.object({
   email: z.string().email(),
   password: z.string().min(6).max(100),
 });
+
+async function generateUsername(email: string) {
+  const base = email
+    .split("@")[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 14) || "user";
+  for (let i = 0; i < 5; i++) {
+    const candidate = `${base}_${randomBytes(3).toString("hex")}`;
+    const exists = await prisma.user.findUnique({ where: { username: candidate } });
+    if (!exists) return candidate;
+  }
+  return `${base}_${randomBytes(6).toString("hex")}`;
+}
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
@@ -25,8 +41,9 @@ export async function POST(req: Request) {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
+  const username = await generateUsername(normalized);
   const user = await prisma.user.create({
-    data: { name, email: normalized, passwordHash },
+    data: { name, email: normalized, passwordHash, username },
     select: { id: true, name: true, email: true },
   });
 

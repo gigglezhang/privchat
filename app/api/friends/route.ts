@@ -19,6 +19,10 @@ export async function GET() {
     orderBy: { respondedAt: "desc" },
   });
 
-  const friends = friendships.map((f) => (f.requesterId === userId ? f.addressee : f.requester));
+  const friends = friendships.map((f) => {
+    const isRequester = f.requesterId === userId;
+    const user = isRequester ? f.addressee : f.requester;
+    return { ...user, remark: isRequester ? f.requesterRemark : f.addresseeRemark };
+  });
   return NextResponse.json({ friends });
 }

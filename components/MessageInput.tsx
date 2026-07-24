@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Paperclip, Mic, Square, SendHorizontal, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Paperclip, Mic, Square, SendHorizontal, Smile, X } from "lucide-react";
+import type { EmojiClickData } from "emoji-picker-react";
+import { Theme } from "emoji-picker-react";
 import { getSocket } from "@/lib/socket";
 import type { AttachmentDTO, MessageDTO } from "@/lib/types";
 import Avatar from "@/components/Avatar";
+
+const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
 function base64ToFile(b64: string, fileName: string): File {
   const bin = atob(b64);
@@ -49,7 +54,7 @@ export default function MessageInput({
   onSend,
 }: {
   conversationId: string;
-  members?: { userId: string; user: { id: string; name: string } }[];
+  members?: { userId: string; user: { id: string; name: string; avatarUrl?: string | null } }[];
   meId?: string;
   replyTo: MessageDTO | null;
   onCancelReply: () => void;
@@ -57,7 +62,9 @@ export default function MessageInput({
 }) {
   const [value, setValue] = useState("");
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [showEmoji, setShowEmoji] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const emojiWrapRef = useRef<HTMLDivElement>(null);
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [pendingShot, setPendingShot] = useState<{ file: File; preview: string } | null>(null);
@@ -89,6 +96,29 @@ export default function MessageInput({
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (!showEmoji) return;
+    function onDown(e: MouseEvent) {
+      if (emojiWrapRef.current && !emojiWrapRef.current.contains(e.target as Node)) {
+        setShowEmoji(false);
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [showEmoji]);
+
+  function insertEmoji(data: EmojiClickData) {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? value.length;
+    const next = value.slice(0, start) + data.emoji + value.slice(end);
+    setValue(next);
+    setMentionQuery(null);
+    el?.focus();
+    const caret = start + data.emoji.length;
+    setTimeout(() => el?.setSelectionRange(caret, caret), 0);
+  }
 
   function emitTyping(isTyping: boolean) {
     getSocket().emit("typing", { conversationId, isTyping });
@@ -158,13 +188,20 @@ export default function MessageInput({
     onSend({ type: "text", content, mentionIds: extractMentionIds(content) });
     setValue("");
     setMentionQuery(null);
+    setShowEmoji(false);
     if (isTypingSent.current) emitTyping(false);
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Escape" && mentionQuery !== null) {
-      setMentionQuery(null);
-      return;
+    if (e.key === "Escape") {
+      if (mentionQuery !== null) {
+        setMentionQuery(null);
+        return;
+      }
+      if (showEmoji) {
+        setShowEmoji(false);
+        return;
+      }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -277,7 +314,7 @@ export default function MessageInput({
                 }}
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-zinc-900 transition-colors hover:bg-zinc-50 dark:text-zinc-100 dark:hover:bg-zinc-700"
               >
-                <Avatar name={m.user.name} size="xs" />
+                <Avatar name={m.user.name} avatarUrl={m.user.avatarUrl} size="xs" />
                 <span className="truncate">{m.user.name}</span>
               </button>
             ))}
@@ -285,6 +322,35 @@ export default function MessageInput({
         )}
         <input ref={fileRef} type="file" multiple className="hidden" onChange={onPickFile} />
         <div className="flex flex-1 items-end gap-1 rounded-2xl border border-zinc-300 bg-white px-2 py-1.5 transition-shadow focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800">
+          <div ref={emojiWrapRef} className="relative">
+            {showEmoji && (
+              <div className="absolute bottom-full left-0 z-20 mb-2 overflow-hidden rounded-xl shadow-lg animate-zoom-in">
+                <EmojiPicker
+                  onEmojiClick={insertEmoji}
+                  getEmojiUrl={(unified) => `/emojis/${unified}.png`}
+                  theme={Theme.AUTO}
+                  searchPlaceHolder="搜索表情"
+                  previewConfig={{ showPreview: false }}
+                  skinTonesDisabled
+                  lazyLoadEmojis
+                  width={320}
+                  height={400}
+                />
+              </div>
+            )}
+            <button
+              onClick={() => setShowEmoji((v) => !v)}
+              disabled={uploading || recording}
+              title="表情"
+              className={
+                showEmoji
+                  ? "rounded-lg p-1.5 text-blue-500"
+                  : "rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-zinc-300"
+              }
+            >
+              <Smile className="h-4.5 w-4.5" />
+            </button>
+          </div>
           <button
             onClick={() => fileRef.current?.click()}
             disabled={uploading || recording}

@@ -13,9 +13,13 @@ export async function GET(req: Request) {
   const users = await prisma.user.findMany({
     where: {
       id: { not: userId },
-      OR: [{ name: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }],
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } },
+        { username: { contains: q, mode: "insensitive" } },
+      ],
     },
-    select: { id: true, name: true, email: true, avatarUrl: true, lastSeenAt: true },
+    select: { id: true, name: true, username: true, email: true, avatarUrl: true, lastSeenAt: true },
     take: 20,
   });
 

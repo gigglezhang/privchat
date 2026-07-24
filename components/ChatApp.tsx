@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { signOut } from "next-auth/react";
 import { MessageSquarePlus, UserPlus, LogOut, Moon, Sun, MessagesSquare, Users } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
@@ -15,6 +16,7 @@ import Avatar from "@/components/Avatar";
 import { cn } from "@/lib/utils";
 
 export default function ChatApp({ me }: { me: UserLite }) {
+  const [meInfo, setMeInfo] = useState<UserLite>(me);
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [online, setOnline] = useState<Set<string>>(new Set());
@@ -49,6 +51,17 @@ export default function ChatApp({ me }: { me: UserLite }) {
     const t = setTimeout(() => {
       void refresh();
       void refreshRequests();
+      fetch("/api/me")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { user?: UserLite } | null) => {
+          if (d?.user) setMeInfo({ id: d.user.id, name: d.user.name, username: d.user.username, avatarUrl: d.user.avatarUrl });
+        })
+        .catch(() => {});
+      const c = new URLSearchParams(window.location.search).get("c");
+      if (c) {
+        setActiveId(c);
+        window.history.replaceState(null, "", "/");
+      }
     }, 0);
     return () => clearTimeout(t);
   }, [refresh, refreshRequests]);
@@ -153,10 +166,14 @@ export default function ChatApp({ me }: { me: UserLite }) {
     <div className="flex h-screen bg-zinc-100 dark:bg-zinc-950">
       <aside className="w-80 shrink-0 flex flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
         <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
-          <div className="flex items-center gap-2">
-            <Avatar name={me.name} size="sm" />
-            <span className="font-medium text-zinc-900 dark:text-zinc-100">{me.name}</span>
-          </div>
+          <Link
+            href="/profile"
+            title="个人资料"
+            className="flex items-center gap-2 rounded-lg px-1 py-0.5 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <Avatar name={meInfo.name} avatarUrl={meInfo.avatarUrl} size="sm" />
+            <span className="font-medium text-zinc-900 dark:text-zinc-100">{meInfo.name}</span>
+          </Link>
           <div className="flex items-center gap-1">
             <button
               onClick={() => setShowFriendRequests(true)}
