@@ -8,6 +8,9 @@ import { Theme } from "emoji-picker-react";
 import { getSocket } from "@/lib/socket";
 import type { AttachmentDTO, MessageDTO } from "@/lib/types";
 import Avatar from "@/components/Avatar";
+import { toast } from "@/components/Toast";
+import IconButton from "@/components/ui/IconButton";
+import { useIsDark } from "@/lib/useIsDark";
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
@@ -89,6 +92,7 @@ export default function MessageInput({
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [pendingShot, setPendingShot] = useState<{ file: File; preview: string } | null>(null);
+  const isDark = useIsDark();
   const fileRef = useRef<HTMLInputElement>(null);
   const typingTimer = useRef<NodeJS.Timeout | null>(null);
   const isTypingSent = useRef(false);
@@ -194,7 +198,7 @@ export default function MessageInput({
       const att = await uploadFile(shot.file, shot.file.name, "image/png");
       setUploading(false);
       if (!att) {
-        alert("截图上传失败");
+        toast.error("截图上传失败");
       } else {
         const dim = await imageSize(shot.file);
         if (dim) {
@@ -240,7 +244,7 @@ export default function MessageInput({
       const isVideo = file.type.startsWith("video/");
       const att = await uploadFile(file, file.name, file.type || "application/octet-stream");
       if (!att) {
-        alert(`${file.name} 上传失败`);
+        toast.error(`${file.name} 上传失败`);
         continue;
       }
       if (isImage) {
@@ -287,7 +291,7 @@ export default function MessageInput({
         const att = await uploadFile(blob, `语音消息.${ext}`, mimeType);
         setUploading(false);
         if (!att) {
-          alert("语音上传失败");
+          toast.error("语音上传失败");
           return;
         }
         att.duration = duration;
@@ -298,7 +302,7 @@ export default function MessageInput({
       recorder.start();
       setRecording(true);
     } catch {
-      alert("无法访问麦克风");
+      toast.error("无法访问麦克风");
     }
   }
 
@@ -332,9 +336,9 @@ export default function MessageInput({
           </button>
         </div>
       )}
-      <div className="relative flex items-end gap-2 px-4 py-3">
+      <div className="relative flex items-end gap-2 px-3 py-3 md:px-4">
         {mentionCandidates.length > 0 && (
-          <div className="absolute bottom-full left-4 mb-1 w-56 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg animate-zoom-in dark:border-zinc-700 dark:bg-zinc-800">
+          <div className="absolute bottom-full left-3 mb-1 max-h-60 w-56 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-lg animate-zoom-in dark:border-zinc-700 dark:bg-zinc-800 md:left-4">
             {mentionCandidates.map((m) => (
               <button
                 key={m.userId}
@@ -351,56 +355,46 @@ export default function MessageInput({
           </div>
         )}
         <input ref={fileRef} type="file" multiple className="hidden" onChange={onPickFile} />
-        <div className="flex flex-1 items-end gap-1 rounded-2xl border border-zinc-300 bg-white px-2 py-1.5 transition-shadow focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800">
+        <div className="flex flex-1 items-end gap-0.5 rounded-2xl border border-zinc-300 bg-white px-2 py-1.5 transition-shadow focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 md:gap-1">
           <div ref={emojiWrapRef} className="relative">
             {showEmoji && (
               <div className="absolute bottom-full left-0 z-20 mb-2 overflow-hidden rounded-xl shadow-lg animate-zoom-in">
                 <EmojiPicker
                   onEmojiClick={insertEmoji}
                   getEmojiUrl={(unified) => `/emojis/${unified}.png`}
-                  theme={Theme.AUTO}
+                  theme={isDark ? Theme.DARK : Theme.LIGHT}
                   searchPlaceHolder="搜索表情"
                   previewConfig={{ showPreview: false }}
                   skinTonesDisabled
                   lazyLoadEmojis
-                  width={320}
+                  width={typeof window === "undefined" ? 320 : Math.min(320, window.innerWidth - 24)}
                   height={400}
                 />
               </div>
             )}
-            <button
-              onClick={() => setShowEmoji((v) => !v)}
-              disabled={uploading || recording}
+            <IconButton
+              icon={<Smile />}
               title="表情"
-              className={
-                showEmoji
-                  ? "rounded-lg p-1.5 text-blue-500"
-                  : "rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-zinc-300"
-              }
-            >
-              <Smile className="h-4.5 w-4.5" />
-            </button>
+              active={showEmoji}
+              disabled={uploading || recording}
+              onClick={() => setShowEmoji((v) => !v)}
+              className="p-1.5"
+            />
           </div>
-          <button
-            onClick={() => fileRef.current?.click()}
-            disabled={uploading || recording}
+          <IconButton
+            icon={<Paperclip />}
             title="发送图片或文件"
-            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-zinc-300"
-          >
-            <Paperclip className="h-4.5 w-4.5" />
-          </button>
-          <button
-            onClick={toggleRecording}
-            disabled={uploading}
+            disabled={uploading || recording}
+            onClick={() => fileRef.current?.click()}
+            className="p-1.5"
+          />
+          <IconButton
+            icon={recording ? <Square /> : <Mic />}
             title={recording ? "停止并发送" : "录制语音"}
-            className={
-              recording
-                ? "rounded-lg p-1.5 text-red-500 animate-pulse"
-                : "rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 disabled:opacity-40 dark:hover:bg-zinc-700 dark:hover:text-zinc-300"
-            }
-          >
-            {recording ? <Square className="h-4.5 w-4.5" /> : <Mic className="h-4.5 w-4.5" />}
-          </button>
+            disabled={uploading}
+            onClick={toggleRecording}
+            className={recording ? "p-1.5 text-red-500 animate-pulse hover:bg-transparent hover:text-red-500 dark:hover:bg-transparent" : "p-1.5"}
+          />
           <textarea
             ref={textareaRef}
             value={value}
@@ -415,7 +409,7 @@ export default function MessageInput({
           onClick={() => void submit()}
           disabled={(!value.trim() && !pendingShot) || uploading}
           title="发送"
-          className="rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 p-2.5 text-white shadow-sm transition-all hover:from-blue-600 hover:to-indigo-700 active:scale-95 disabled:opacity-40"
+          className="rounded-xl bg-gradient-to-br from-brand-from to-brand-to p-2.5 text-white shadow-sm transition-all hover:from-brand-from-hover hover:to-brand-to-hover active:scale-95 disabled:opacity-40"
         >
           <SendHorizontal className="h-4.5 w-4.5" />
         </button>

@@ -2,14 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Forward, Pencil, Reply, Smile, Star, Undo2 } from "lucide-react";
+import { AlertCircle, Check } from "lucide-react";
 import type { MessageDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useIsTouch } from "@/lib/useIsTouch";
+import { useLongPress } from "@/lib/useLongPress";
 import Avatar from "@/components/Avatar";
 import HoverProfileCard from "@/components/UserHoverCard";
 import Lightbox from "@/components/Lightbox";
-
-export const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
+import MessageActionSheet from "@/components/MessageActionSheet";
+import MessageContextMenu from "@/components/MessageContextMenu";
+import { Textarea } from "@/components/ui/Input";
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -114,7 +117,7 @@ function EditBox({
 
   return (
     <div className="flex min-w-56 flex-col gap-1.5">
-      <textarea
+      <Textarea
         ref={ref}
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -126,7 +129,7 @@ function EditBox({
           if (e.key === "Escape") onCancel();
         }}
         rows={2}
-        className="w-full resize-none rounded-lg border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+        className="px-2 py-1"
       />
       <div className="flex justify-end gap-1 text-xs">
         <button onClick={onCancel} className="rounded-md px-2 py-1 opacity-80 hover:opacity-100">
@@ -167,6 +170,8 @@ export default function MessageBubble({
   onStartForward,
   onToggleFavorite,
   onShowReaders,
+  onResend,
+  onDiscardFailed,
 }: {
   message: MessageDTO;
   isOwn: boolean;
@@ -191,25 +196,43 @@ export default function MessageBubble({
   onStartForward: () => void;
   onToggleFavorite: () => void;
   onShowReaders: () => void;
+  onResend: () => void;
+  onDiscardFailed: () => void;
 }) {
-  const [hover, setHover] = useState(false);
   const [canRecall, setCanRecall] = useState(false);
-  const [showReactions, setShowReactions] = useState(false);
+  const [showFailMenu, setShowFailMenu] = useState(false);
+  const [showSheet, setShowSheet] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const isTouch = useIsTouch();
 
-  function onEnter() {
-    setHover(true);
-    setCanRecall(
-      isOwn && !m.recalledAt && !m.pending && Date.now() - new Date(m.createdAt).getTime() < 2 * 60 * 1000
+  function computeCanRecall() {
+    return (
+      isOwn && !m.recalledAt && !m.pending && !m.failed && Date.now() - new Date(m.createdAt).getTime() < 2 * 60 * 1000
     );
   }
+
+  function onBubbleContextMenu(e: React.MouseEvent) {
+    e.preventDefault();
+    if (selecting || editing || m.pending || m.failed) return;
+    if (isTouch) return;
+    setCanRecall(computeCanRecall());
+    setMenuPos({ x: e.clientX, y: e.clientY });
+  }
+
+  const longPress = useLongPress(() => {
+    if (selecting || editing || m.pending || m.failed) return;
+    setCanRecall(computeCanRecall());
+    setShowSheet(true);
+  });
 
   function jumpToOriginal() {
     if (!m.replyTo) return;
     const el = document.getElementById(`msg-${m.replyTo.id}`);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const flash = getComputedStyle(document.documentElement).getPropertyValue("--highlight-flash").trim() || "rgba(59,130,246,0.18)";
     el.animate(
-      [{ backgroundColor: "rgba(59,130,246,0.18)" }, { backgroundColor: "transparent" }],
+      [{ backgroundColor: flash }, { backgroundColor: "transparent" }],
       { duration: 1200 }
     );
   }
@@ -239,18 +262,11 @@ export default function MessageBubble({
     }, {})
   );
 
-  const toolBtn =
-    "rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-200 hover:text-zinc-600 dark:hover:bg-zinc-700 dark:hover:text-zinc-300";
-
   return (
     <div
       id={`msg-${m.id}`}
-      className={cn("flex gap-2 group", isOwn ? "flex-row-reverse" : "flex-row")}
-      onMouseEnter={onEnter}
-      onMouseLeave={() => {
-        setHover(false);
-        setShowReactions(false);
-      }}
+      className={cn("flex gap-2", isOwn ? "flex-row-reverse" : "flex-row")}
+      onMouseLeave={() => setShowFailMenu(false)}
     >
       {selecting && (
         <button
@@ -289,74 +305,53 @@ export default function MessageBubble({
         )}
 
         <div className="flex items-center gap-1">
-          {hover && !m.pending && !selecting && !editing && (
-            <div className={cn("relative flex gap-0.5 animate-fade-in", isOwn && "order-2")}>
-              <div className="relative">
-                <button
-                  onClick={() => setShowReactions((v) => !v)}
-                  title="表情回应"
-                  className={toolBtn}
-                >
-                  <Smile className="h-3.5 w-3.5" />
-                </button>
-                {showReactions && (
-                  <div
-                    className={cn(
-                      "absolute bottom-full z-20 mb-1 flex gap-0.5 rounded-full border border-zinc-200 bg-white px-1.5 py-1 shadow-lg animate-zoom-in dark:border-zinc-700 dark:bg-zinc-800",
-                      isOwn ? "right-0" : "left-0"
-                    )}
-                  >
-                    {REACTION_EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        onClick={() => {
-                          onReact(emoji);
-                          setShowReactions(false);
-                        }}
-                        className="rounded-full p-0.5 text-base transition-transform hover:scale-125"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <button onClick={onReply} title="引用" className={toolBtn}>
-                <Reply className="h-3.5 w-3.5" />
-              </button>
-              {isOwn && m.type === "text" && (
-                <button onClick={onStartEdit} title="编辑" className={toolBtn}>
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-              )}
-              <button onClick={onStartForward} title="转发" className={toolBtn}>
-                <Forward className="h-3.5 w-3.5" />
-              </button>
+          {m.failed && (
+            <div className={cn("relative self-center", isOwn ? "-order-1" : "order-2")}>
               <button
-                onClick={onToggleFavorite}
-                title={favorited ? "取消收藏" : "收藏"}
-                className={cn(toolBtn, favorited && "text-amber-500 hover:text-amber-600")}
+                onClick={() => setShowFailMenu((v) => !v)}
+                title="发送失败"
+                className="block rounded-full transition-transform hover:scale-110"
               >
-                <Star className={cn("h-3.5 w-3.5", favorited && "fill-amber-500")} />
+                <AlertCircle className="h-4 w-4 text-red-500" />
               </button>
-              {canRecall && (
-                <button
-                  onClick={onRecall}
-                  title="撤回"
-                  className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-red-100 hover:text-red-500 dark:hover:bg-red-950/50"
+              {showFailMenu && (
+                <div
+                  className={cn(
+                    "absolute top-full z-20 mt-1 w-28 overflow-hidden rounded-lg border border-zinc-200 bg-white py-1 shadow-lg animate-zoom-in dark:border-zinc-700 dark:bg-zinc-800",
+                    isOwn ? "right-0" : "left-0"
+                  )}
                 >
-                  <Undo2 className="h-3.5 w-3.5" />
-                </button>
+                  <button
+                    onClick={() => {
+                      setShowFailMenu(false);
+                      onResend();
+                    }}
+                    className="block w-full px-3 py-1.5 text-left text-sm text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    重新发送
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowFailMenu(false);
+                      onDiscardFailed();
+                    }}
+                    className="block w-full px-3 py-1.5 text-left text-sm text-red-500 transition-colors hover:bg-red-50 dark:hover:bg-red-950/40"
+                  >
+                    删除消息
+                  </button>
+                </div>
               )}
             </div>
           )}
           <div
             onClick={selecting ? onToggleSelect : undefined}
+            onContextMenu={onBubbleContextMenu}
+            {...(isTouch && !selecting && !editing && !m.pending && !m.failed ? longPress : {})}
             className={cn(
               "rounded-2xl px-3 py-2 text-sm break-words shadow-sm",
               m.type === "text" && "whitespace-pre-wrap",
               isOwn
-                ? "bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-br-sm"
+                ? "bg-gradient-to-br from-brand-from to-brand-to text-white rounded-br-sm"
                 : "bg-white border border-zinc-200 text-zinc-900 rounded-bl-sm dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-100",
               m.pending && "opacity-60",
               selecting && "cursor-pointer",
@@ -392,10 +387,11 @@ export default function MessageBubble({
           </div>
         )}
 
-        <div className="mt-0.5 flex items-center gap-1 text-[10px] text-zinc-400 dark:text-zinc-500">
+        <div className="mt-0.5 flex items-center gap-1 text-xs text-zinc-400 dark:text-zinc-500">
           <span>{new Date(m.createdAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>
           {m.editedAt && <span>已编辑</span>}
           {m.pending && <span>发送中…</span>}
+          {m.failed && <span className="text-red-500">发送失败</span>}
           {isLastOwn && !m.pending && !isGroup && <span>{readByAll ? "已读" : "未读"}</span>}
           {isLastOwn && !m.pending && isGroup && (
             <button onClick={onShowReaders} className="transition-colors hover:text-zinc-600 dark:hover:text-zinc-300">
@@ -404,6 +400,38 @@ export default function MessageBubble({
           )}
         </div>
       </div>
+      {showSheet && (
+        <MessageActionSheet
+          message={m}
+          isOwn={isOwn}
+          favorited={favorited}
+          canRecall={canRecall}
+          onClose={() => setShowSheet(false)}
+          onReact={onReact}
+          onReply={onReply}
+          onStartEdit={onStartEdit}
+          onStartForward={onStartForward}
+          onToggleFavorite={onToggleFavorite}
+          onRecall={onRecall}
+        />
+      )}
+      {menuPos && (
+        <MessageContextMenu
+          message={m}
+          isOwn={isOwn}
+          favorited={favorited}
+          canRecall={canRecall}
+          x={menuPos.x}
+          y={menuPos.y}
+          onClose={() => setMenuPos(null)}
+          onReact={onReact}
+          onReply={onReply}
+          onStartEdit={onStartEdit}
+          onStartForward={onStartForward}
+          onToggleFavorite={onToggleFavorite}
+          onRecall={onRecall}
+        />
+      )}
     </div>
   );
 }

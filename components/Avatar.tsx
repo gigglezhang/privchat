@@ -25,11 +25,13 @@ export default function Avatar({
   name,
   avatarUrl,
   size = "md",
+  shape = "circle",
   className,
 }: {
   name: string;
   avatarUrl?: string | null;
   size?: "xs" | "sm" | "md" | "lg";
+  shape?: "circle" | "square";
   className?: string;
 }) {
   const palette = PALETTES[hashName(name) % PALETTES.length];
@@ -39,19 +41,21 @@ export default function Avatar({
     size === "md" && "h-10 w-10 text-sm",
     size === "lg" && "h-16 w-16 text-xl"
   );
+  const shapeClass = shape === "square" ? "rounded-xl" : "rounded-full";
   if (avatarUrl) {
     return (
       <img
         src={avatarUrl}
         alt={name}
-        className={cn("shrink-0 rounded-full object-cover select-none", sizeClass, className)}
+        className={cn("shrink-0 object-cover select-none", shapeClass, sizeClass, className)}
       />
     );
   }
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br font-medium text-white select-none",
+        "flex shrink-0 items-center justify-center bg-gradient-to-br font-medium text-white select-none",
+        shapeClass,
         palette,
         sizeClass,
         className

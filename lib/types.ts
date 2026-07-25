@@ -74,6 +74,7 @@ export type MessageDTO = {
     sender: { name: string };
   } | null;
   pending?: boolean;
+  failed?: boolean;
 };
 
 export type FavoriteDTO = {

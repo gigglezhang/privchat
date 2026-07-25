@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Users, Loader2, Forward, X } from "lucide-react";
+import { Search, Users, Loader2, Forward, X, MessageCircle, ArrowLeft } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import type { AttachmentDTO, ConversationDTO, MessageDTO, UserLite } from "@/lib/types";
 import MessageBubble from "@/components/MessageBubble";
@@ -9,8 +9,20 @@ import MessageInput from "@/components/MessageInput";
 import GroupPanel from "@/components/GroupPanel";
 import ForwardDialog from "@/components/ForwardDialog";
 import ReadReceiptDialog, { type ReaderEntry } from "@/components/ReadReceiptDialog";
+import { Skeleton } from "@/components/Skeleton";
+import { toast } from "@/components/Toast";
+import Button from "@/components/ui/Button";
+import IconButton from "@/components/ui/IconButton";
+import { Input } from "@/components/ui/Input";
 
 type MemberState = { userId: string; lastReadAt: string };
+
+let tempIdSeq = 0;
+
+function nextTempId() {
+  tempIdSeq += 1;
+  return `temp-${Date.now()}-${tempIdSeq}`;
+}
 
 function dayLabel(iso: string) {
   const d = new Date(iso);
@@ -32,6 +44,7 @@ export default function ChatWindow({
   conversations,
   initialSearch,
   onChanged,
+  onBack,
 }: {
   conversation: ConversationDTO;
   me: UserLite;
@@ -40,8 +53,10 @@ export default function ChatWindow({
   initialSearch?: string;
   onReadSent: () => void;
   onChanged: () => void;
+  onBack: () => void;
 }) {
   const [messages, setMessages] = useState<MessageDTO[]>([]);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [typingUsers, setTypingUsers] = useState<Set<string>>(new Set());
@@ -63,6 +78,8 @@ export default function ChatWindow({
   const typingTimers = useRef<Map<string, NodeJS.Timeout>>(new Map());
 
   const convId = conversation.id;
+  const loadKey = `${convId} ${searchQ}`;
+  const initialLoading = loadedKey !== loadKey;
 
   const scrollToBottom = useCallback((smooth = false) => {
     const el = scrollRef.current;
@@ -94,9 +111,10 @@ export default function ChatWindow({
         setNextCursor(data.nextCursor);
         setTimeout(() => scrollToBottom(), 0);
       }
+      setLoadedKey(loadKey);
       emitRead();
     })();
-  }, [loadMessages, emitRead, scrollToBottom, searchQ]);
+  }, [loadMessages, emitRead, scrollToBottom, searchQ, loadKey]);
 
   useSocketEvent("message:new", (msg: MessageDTO) => {
     if (msg.conversationId !== convId) return;
@@ -181,21 +199,23 @@ export default function ChatWindow({
     if (el.scrollTop < 60) loadOlder();
   }
 
-  async function send(payload: { type: string; content: string; attachments?: AttachmentDTO[]; mentionIds?: string[] }) {
+  function dispatchSend(
+    payload: { type: string; content: string; attachments?: AttachmentDTO[]; mentionIds?: string[] },
+    replyToId: string | null,
+    replyToSnap: MessageDTO["replyTo"]
+  ) {
     const { type, content, attachments = [], mentionIds = [] } = payload;
     const socket = getSocket();
-    const tempId = `temp-${Date.now()}`;
+    const tempId = nextTempId();
     const optimistic: MessageDTO = {
       id: tempId,
       conversationId: convId,
       senderId: me.id,
       type: type as MessageDTO["type"],
       content,
-      replyToId: replyTo?.id ?? null,
+      replyToId,
       mentionIds,
-      replyTo: replyTo
-        ? { id: replyTo.id, content: replyTo.content, type: replyTo.type, recalledAt: replyTo.recalledAt, sender: { name: replyTo.sender.name } }
-        : null,
+      replyTo: replyToSnap ?? null,
       recalledAt: null,
       editedAt: null,
       reactions: [],
@@ -205,11 +225,10 @@ export default function ChatWindow({
       pending: true,
     };
     setMessages((prev) => [...prev, optimistic]);
-    setReplyTo(null);
     setTimeout(() => scrollToBottom(true), 0);
     socket.emit(
       "message:send",
-      { conversationId: convId, type, content, replyToId: replyTo?.id, attachments, mentionIds },
+      { conversationId: convId, type, content, replyToId: replyToId ?? undefined, attachments, mentionIds },
       (res: { message?: MessageDTO; error?: string }) => {
         if (res?.message) {
           const real = res.message;
@@ -219,29 +238,52 @@ export default function ChatWindow({
               .map((m) => (m.id === tempId ? { ...real, replyTo: optimistic.replyTo } : m))
           );
         } else {
-          setMessages((prev) => prev.filter((m) => m.id !== tempId));
-          alert(res?.error ?? "发送失败");
+          setMessages((prev) =>
+            prev.map((m) => (m.id === tempId ? { ...m, pending: false, failed: true } : m))
+          );
+          toast.error(res?.error ?? "发送失败");
         }
       }
     );
   }
 
+  function send(payload: { type: string; content: string; attachments?: AttachmentDTO[]; mentionIds?: string[] }) {
+    const snap = replyTo
+      ? { id: replyTo.id, content: replyTo.content, type: replyTo.type, recalledAt: replyTo.recalledAt, sender: { name: replyTo.sender.name } }
+      : null;
+    dispatchSend(payload, replyTo?.id ?? null, snap);
+    setReplyTo(null);
+  }
+
+  function resendFailed(m: MessageDTO) {
+    setMessages((prev) => prev.filter((x) => x.id !== m.id));
+    dispatchSend(
+      { type: m.type, content: m.content, attachments: m.attachments, mentionIds: m.mentionIds },
+      m.replyToId,
+      m.replyTo ?? null
+    );
+  }
+
+  function discardFailed(messageId: string) {
+    setMessages((prev) => prev.filter((x) => x.id !== messageId));
+  }
+
   function recall(messageId: string) {
     getSocket().emit("message:recall", { messageId }, (res: { error?: string }) => {
-      if (res?.error) alert(res.error);
+      if (res?.error) toast.error(res.error);
     });
   }
 
   function saveEdit(messageId: string, content: string) {
     getSocket().emit("message:edit", { messageId, content }, (res: { error?: string }) => {
-      if (res?.error) alert(res.error);
+      if (res?.error) toast.error(res.error);
     });
     setEditingId(null);
   }
 
   function react(messageId: string, emoji: string) {
     getSocket().emit("message:react", { messageId, emoji }, (res: { error?: string }) => {
-      if (res?.error) alert(res.error);
+      if (res?.error) toast.error(res.error);
     });
   }
 
@@ -259,7 +301,12 @@ export default function ChatWindow({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messageId: msg.id }),
       });
-      if (res.ok) setFavIds((prev) => new Set(prev).add(msg.id));
+      if (res.ok) {
+        setFavIds((prev) => new Set(prev).add(msg.id));
+        toast.success("已收藏");
+      } else {
+        toast.error("收藏失败");
+      }
     }
   }
 
@@ -277,7 +324,8 @@ export default function ChatWindow({
     if (!selectedIds || selectedIds.size === 0) return;
     const ids = messages.filter((m) => selectedIds.has(m.id)).map((m) => m.id);
     getSocket().emit("message:forward", { messageIds: ids, targetConversationId }, (res: { error?: string; count?: number }) => {
-      if (res?.error) alert(res.error);
+      if (res?.error) toast.error(res.error);
+      else toast.success(`已转发 ${res?.count ?? ids.length} 条消息`);
     });
     setShowForward(false);
     setSelectedIds(null);
@@ -308,7 +356,7 @@ export default function ChatWindow({
 
   const lastOwnId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].senderId === me.id && !messages[i].recalledAt && !messages[i].pending) return messages[i].id;
+      if (messages[i].senderId === me.id && !messages[i].recalledAt && !messages[i].pending && !messages[i].failed) return messages[i].id;
     }
     return null;
   }, [messages, me.id]);
@@ -326,14 +374,16 @@ export default function ChatWindow({
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-zinc-200 bg-white/80 px-4 py-3 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/80">
-          <div>
-            <div className="font-medium text-zinc-900 dark:text-zinc-100">
-              {conversation.name}
-              {conversation.type === "group" && (
-                <span className="ml-2 text-sm text-zinc-400 dark:text-zinc-500">({conversation.members.length} 人)</span>
-              )}
-            </div>
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-zinc-200 bg-white/80 px-4 py-3 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/80">
+          <div className="flex min-w-0 items-center gap-1">
+            <IconButton icon={<ArrowLeft />} title="返回" onClick={onBack} className="-ml-2 shrink-0 md:hidden" />
+            <div className="min-w-0">
+              <div className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                {conversation.name}
+                {conversation.type === "group" && (
+                  <span className="ml-2 text-sm text-zinc-400 dark:text-zinc-500">({conversation.members.length} 人)</span>
+                )}
+              </div>
             <div className="flex h-4 items-center gap-1.5 text-xs text-zinc-400 dark:text-zinc-500">
               {typingUsers.size > 0 ? (
                 <span className="flex items-center gap-1.5">
@@ -353,38 +403,31 @@ export default function ChatWindow({
                 "离线"
               ) : null}
             </div>
+            </div>
           </div>
           <div className="flex items-center gap-1">
-            <button
+            <IconButton
+              icon={<Search />}
+              title="搜索聊天记录"
               onClick={() => {
                 setSearchOpen((v) => !v);
                 setSearchQ("");
               }}
-              title="搜索聊天记录"
-              className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <Search className="h-4.5 w-4.5" />
-            </button>
+            />
             {conversation.type === "group" && (
-              <button
-                onClick={() => setShowPanel((v) => !v)}
-                title="群信息"
-                className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-              >
-                <Users className="h-4.5 w-4.5" />
-              </button>
+              <IconButton icon={<Users />} title="群信息" onClick={() => setShowPanel((v) => !v)} />
             )}
           </div>
         </header>
 
         {searchOpen && (
           <div className="border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-800 dark:bg-zinc-900">
-            <input
+            <Input
               autoFocus
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
               placeholder="搜索本会话的消息…"
-              className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 text-sm text-zinc-900 outline-none transition-shadow focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100"
+              className="py-1.5"
             />
           </div>
         )}
@@ -396,14 +439,35 @@ export default function ChatWindow({
         >
           {loadingMore && (
             <p className="flex items-center justify-center gap-1.5 text-center text-xs text-zinc-400 dark:text-zinc-500">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
               加载中…
             </p>
           )}
           {!nextCursor && messages.length > 0 && (
-            <p className="text-center text-xs text-zinc-300 dark:text-zinc-600">— 没有更多消息了 —</p>
+            <p className="text-center text-xs text-zinc-400 dark:text-zinc-500">— 没有更多消息了 —</p>
           )}
-          {messages.map((m, i) => {
+          {initialLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 6 }).map((_, i) =>
+                i % 2 === 0 ? (
+                  <div key={i} className="flex items-end gap-2">
+                    <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+                    <Skeleton className="h-9 w-48 rounded-2xl" />
+                  </div>
+                ) : (
+                  <div key={i} className="flex justify-end">
+                    <Skeleton className="h-9 w-40 rounded-2xl" />
+                  </div>
+                )
+              )}
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2">
+              <MessageCircle className="h-10 w-10 text-zinc-300 dark:text-zinc-600" />
+              <p className="text-sm text-zinc-400 dark:text-zinc-500">还没有消息，发条消息开始聊天吧</p>
+            </div>
+          ) : (
+            messages.map((m, i) => {
             const prev = messages[i - 1];
             const showDay =
               !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
@@ -440,10 +504,13 @@ export default function ChatWindow({
                   onStartForward={() => setSelectedIds(new Set([m.id]))}
                   onToggleFavorite={() => void toggleFavorite(m)}
                   onShowReaders={() => setReadReceiptFor(m)}
+                  onResend={() => resendFailed(m)}
+                  onDiscardFailed={() => discardFailed(m.id)}
                 />
               </div>
             );
-          })}
+            })
+          )}
         </div>
 
         {selectedIds !== null ? (
@@ -457,14 +524,14 @@ export default function ChatWindow({
                 <X className="h-4 w-4" />
                 取消
               </button>
-              <button
+              <Button
                 onClick={() => setShowForward(true)}
                 disabled={selectedIds.size === 0}
-                className="flex items-center gap-1 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 px-3 py-1.5 text-sm text-white transition-all hover:from-blue-600 hover:to-indigo-700 active:scale-95 disabled:opacity-40"
+                className="px-3 py-1.5"
               >
-                <Forward className="h-4 w-4" />
+                <Forward />
                 转发
-              </button>
+              </Button>
             </div>
           </div>
         ) : (

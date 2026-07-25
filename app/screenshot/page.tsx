@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import Button from "@/components/ui/Button";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -148,12 +149,12 @@ export default function ScreenshotPage() {
               >
                 ✕ 取消
               </button>
-              <button
+              <Button
                 onClick={confirm}
-                className="rounded-md bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700"
+                className="rounded-md px-3 py-1 text-sm"
               >
                 ✓ 完成
-              </button>
+              </Button>
             </div>
           )}
         </>

@@ -5,18 +5,18 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { ArrowLeft, Camera, Loader2, Check } from "lucide-react";
 import Avatar from "@/components/Avatar";
+import { toast } from "@/components/Toast";
 import { invalidateProfileCache } from "@/components/UserHoverCard";
 import type { Gender, UserProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import Button from "@/components/ui/Button";
+import { Input, Textarea } from "@/components/ui/Input";
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: "male", label: "男" },
   { value: "female", label: "女" },
   { value: "secret", label: "保密" },
 ];
-
-const inputClass =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition-colors focus:border-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100";
 
 export default function ProfileClient({ initial }: { initial: UserProfile }) {
   const { update } = useSession();
@@ -42,11 +42,11 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
 
   async function onPickAvatar(file: File) {
     if (!file.type.startsWith("image/")) {
-      alert("请选择图片文件");
+      toast.error("请选择图片文件");
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      alert("头像图片不能超过 5MB");
+      toast.error("头像图片不能超过 5MB");
       return;
     }
     setUploading(true);
@@ -70,7 +70,7 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
       invalidateProfileCache(initial.id);
       await update();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "头像上传失败");
+      toast.error(err instanceof Error ? err.message : "头像上传失败");
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -128,7 +128,7 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950">
+    <div className="min-h-dvh bg-zinc-100 dark:bg-zinc-950">
       <div className="mx-auto max-w-xl px-4 py-6">
         <header className="mb-4 flex items-center gap-3">
           <Link
@@ -173,12 +173,11 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
           <div className="flex flex-col gap-4">
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">昵称</span>
-              <input className={inputClass} value={name} maxLength={50} onChange={(e) => setName(e.target.value)} />
+              <Input value={name} maxLength={50} onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">用户名（3-20 位字母、数字、下划线）</span>
-              <input
-                className={inputClass}
+              <Input
                 value={username}
                 maxLength={20}
                 placeholder="未设置"
@@ -187,8 +186,7 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">个性签名</span>
-              <textarea
-                className={cn(inputClass, "resize-none")}
+              <Textarea
                 rows={3}
                 maxLength={200}
                 value={bio}
@@ -219,9 +217,8 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
             </div>
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">生日</span>
-              <input
+              <Input
                 type="date"
-                className={inputClass}
                 value={birthday}
                 max={new Date().toISOString().slice(0, 10)}
                 onChange={(e) => setBirthday(e.target.value)}
@@ -229,8 +226,7 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">地区</span>
-              <input
-                className={inputClass}
+              <Input
                 value={region}
                 maxLength={50}
                 placeholder="如：上海"
@@ -238,13 +234,9 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
               />
             </label>
             <div className="flex items-center gap-3">
-              <button
-                onClick={() => void onSaveProfile()}
-                disabled={saving || !name.trim()}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-              >
+              <Button onClick={() => void onSaveProfile()} disabled={saving || !name.trim()}>
                 {saving ? "保存中…" : "保存"}
-              </button>
+              </Button>
               {saveMsg && (
                 <span className={cn("flex items-center gap-1 text-sm", saveMsg.ok ? "text-green-600" : "text-red-500")}>
                   {saveMsg.ok && <Check className="h-4 w-4" />}
@@ -260,9 +252,8 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
           <div className="flex flex-col gap-4">
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">当前密码</span>
-              <input
+              <Input
                 type="password"
-                className={inputClass}
                 value={oldPassword}
                 autoComplete="current-password"
                 onChange={(e) => setOldPassword(e.target.value)}
@@ -270,9 +261,8 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">新密码（至少 6 位）</span>
-              <input
+              <Input
                 type="password"
-                className={inputClass}
                 value={newPassword}
                 autoComplete="new-password"
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -280,22 +270,17 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">确认新密码</span>
-              <input
+              <Input
                 type="password"
-                className={inputClass}
                 value={confirmPassword}
                 autoComplete="new-password"
                 onChange={(e) => setConfirmPassword(e.target.value)}
               />
             </label>
             <div className="flex items-center gap-3">
-              <button
-                onClick={() => void onChangePassword()}
-                disabled={pwdSaving || !oldPassword || !newPassword || !confirmPassword}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-              >
+              <Button onClick={() => void onChangePassword()} disabled={pwdSaving || !oldPassword || !newPassword || !confirmPassword}>
                 {pwdSaving ? "修改中…" : "修改密码"}
-              </button>
+              </Button>
               {pwdMsg && (
                 <span className={cn("flex items-center gap-1 text-sm", pwdMsg.ok ? "text-green-600" : "text-red-500")}>
                   {pwdMsg.ok && <Check className="h-4 w-4" />}

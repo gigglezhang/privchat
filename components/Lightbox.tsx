@@ -22,7 +22,7 @@ export default function Lightbox({ url, name, onClose }: { url: string; name: st
         className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20 transition-colors"
         title="关闭"
       >
-        <X className="h-5 w-5" />
+        <X className="h-4.5 w-4.5" />
       </button>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img

@@ -8,16 +8,10 @@ import { displayName } from "@/lib/types";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import Avatar from "@/components/Avatar";
 import HoverProfileCard from "@/components/UserHoverCard";
-
-function formatLastSeen(iso?: string | null) {
-  if (!iso) return "离线";
-  const d = new Date(iso);
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  return sameDay
-    ? d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
-}
+import { Skeleton } from "@/components/Skeleton";
+import { toast } from "@/components/Toast";
+import { confirmDialog } from "@/components/ConfirmDialog";
+import { formatLastSeen } from "@/lib/format";
 
 export default function FriendList({
   online,
@@ -27,6 +21,7 @@ export default function FriendList({
   onOpenChat: (userId: string) => void;
 }) {
   const [friends, setFriends] = useState<UserLite[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -35,6 +30,7 @@ export default function FriendList({
   const load = useCallback(async () => {
     const res = await fetch("/api/friends");
     if (res.ok) setFriends((await res.json()).friends);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -61,29 +57,46 @@ export default function FriendList({
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     setSavingId(null);
     if (!res.ok) {
-      alert(data.error ?? "保存备注失败");
+      toast.error(data.error ?? "保存备注失败");
       return;
     }
     setFriends((prev) => prev.map((f) => (f.id === u.id ? { ...f, remark: remark || null } : f)));
     setEditingId(null);
   }
 
-  function remove(u: UserLite) {
-    if (!confirm(`确定删除好友 ${displayName(u)} 吗？已有私聊会话会保留。`)) return;
+  async function remove(u: UserLite) {
+    const ok = await confirmDialog({
+      title: "删除好友",
+      description: `确定删除好友 ${displayName(u)} 吗？已有私聊会话会保留。`,
+      confirmText: "删除",
+      danger: true,
+    });
+    if (!ok) return;
     setRemovingId(u.id);
     getSocket().emit("friend:remove", { userId: u.id }, (ack: { error?: string }) => {
       setRemovingId(null);
       if (ack?.error) {
-        alert(ack.error);
+        toast.error(ack.error);
         return;
       }
       setFriends((prev) => prev.filter((f) => f.id !== u.id));
+      toast.success("已删除好友");
     });
   }
 
   return (
     <div className="flex-1 overflow-y-auto py-1">
-      {friends.length === 0 && (
+      {!loaded &&
+        Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className="flex items-center gap-3 px-4 py-3">
+            <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-3.5 w-2/5" />
+              <Skeleton className="h-3 w-3/5" />
+            </div>
+          </div>
+        ))}
+      {loaded && friends.length === 0 && (
         <p className="p-4 text-center text-sm text-zinc-400 dark:text-zinc-500">
           还没有好友，去新聊天里添加吧
         </p>
@@ -145,7 +158,7 @@ export default function FriendList({
                 </div>
               </button>
             )}
-            <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <div className="flex shrink-0 items-center gap-0.5 transition-opacity md:opacity-0 md:group-hover:opacity-100">
               {!editing && (
                 <button
                   onClick={() => startEdit(f)}

@@ -4,9 +4,11 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Pin } from "lucide-react";
 import type { ConversationDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useLongPress } from "@/lib/useLongPress";
 import Avatar from "@/components/Avatar";
 import HoverProfileCard from "@/components/UserHoverCard";
 import ConversationContextMenu from "@/components/ConversationContextMenu";
+import { Skeleton } from "@/components/Skeleton";
 
 function formatTime(iso: string) {
   const d = new Date(iso);
@@ -62,12 +64,18 @@ function ConversationItem({
   const isOnline = conversation.type === "dm" && conversation.peer ? online.has(conversation.peer.id) : false;
   const folded = Boolean(conversation.foldedAt);
 
+  const longPress = useLongPress((e) => {
+    const t = e.touches[0];
+    if (t) onOpenMenu(conversation, t.clientX, t.clientY);
+  });
+
   return (
     <div
       onContextMenu={(e) => {
         e.preventDefault();
         onOpenMenu(conversation, e.clientX, e.clientY);
       }}
+      {...longPress}
       className={cn(
         "group relative flex w-full items-center transition-colors",
         "hover:bg-zinc-50 dark:hover:bg-zinc-800/60",
@@ -87,19 +95,11 @@ function ConversationItem({
               fallback={{ name: conversation.peer.name, avatarUrl: conversation.peer.avatarUrl }}
             >
               <span className="block">
-                {conversation.peer.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={conversation.peer.avatarUrl} alt={conversation.peer.name} className="h-10 w-10 rounded-full object-cover" />
-                ) : (
-                  <Avatar name={conversation.peer.name} size="md" />
-                )}
+                <Avatar name={conversation.peer.name} avatarUrl={conversation.peer.avatarUrl} size="md" />
               </span>
             </HoverProfileCard>
-          ) : conversation.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={conversation.avatarUrl} alt={conversation.name ?? "群头像"} className="h-10 w-10 rounded-full object-cover" />
           ) : (
-            <Avatar name="群" size="md" />
+            <Avatar name="群" avatarUrl={conversation.avatarUrl} size="md" />
           )}
           {isOnline && (
             <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-white dark:border-zinc-900" />
@@ -128,6 +128,7 @@ function ConversationItem({
 
 export default function ConversationList({
   conversations,
+  loading,
   activeId,
   online,
   meId,
@@ -137,6 +138,7 @@ export default function ConversationList({
   onTogglePin,
 }: {
   conversations: ConversationDTO[];
+  loading: boolean;
   activeId: string | null;
   online: Set<string>;
   meId: string;
@@ -158,7 +160,17 @@ export default function ConversationList({
 
   return (
     <div className="flex-1 overflow-y-auto py-1">
-      {conversations.length === 0 && (
+      {loading &&
+        Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className="flex items-center gap-3 px-4 py-3">
+            <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-3.5 w-2/5" />
+              <Skeleton className="h-3 w-3/5" />
+            </div>
+          </div>
+        ))}
+      {!loading && conversations.length === 0 && (
         <p className="p-4 text-sm text-zinc-400 dark:text-zinc-500 text-center">还没有会话，点击右上角图标发起新聊天</p>
       )}
       {normalConversations.map((conversation) => (

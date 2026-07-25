@@ -9,16 +9,9 @@ import { getSocket, useSocketEvent } from "@/lib/socket";
 import { invalidateProfileCache } from "@/components/UserHoverCard";
 import type { UserProfileWithRelation } from "@/lib/types";
 import { displayName } from "@/lib/types";
-
-function formatLastSeen(iso?: string | null) {
-  if (!iso) return "离线";
-  const d = new Date(iso);
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  return sameDay
-    ? `最后在线 ${d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
-    : `最后在线 ${d.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}`;
-}
+import { toast } from "@/components/Toast";
+import Button from "@/components/ui/Button";
+import { formatLastSeen } from "@/lib/format";
 
 const GENDER_LABEL: Record<string, string> = { male: "男", female: "女", secret: "保密" };
 
@@ -73,12 +66,13 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     setSavingRemark(false);
     if (!res.ok) {
-      alert(data.error ?? "保存备注失败");
+      toast.error(data.error ?? "保存备注失败");
       return;
     }
     setUser((prev) => (prev ? { ...prev, remark: remark || null } : prev));
     setEditingRemark(false);
     invalidateProfileCache(userId);
+    toast.success("备注已保存");
   }
 
   async function openChat() {
@@ -91,7 +85,7 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
     const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
     setBusy(false);
     if (!res.ok || !data.id) {
-      alert(data.error ?? "创建会话失败");
+      toast.error(data.error ?? "创建会话失败");
       return;
     }
     router.push(`/?c=${data.id}`);
@@ -102,7 +96,7 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
     getSocket().emit("friend:request", { toUserId: userId }, (ack: { error?: string; autoAccepted?: boolean }) => {
       setBusy(false);
       if (ack?.error) {
-        alert(ack.error);
+        toast.error(ack.error);
         return;
       }
       void load();
@@ -114,7 +108,7 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
     getSocket().emit("friend:respond", { requestId, action: "accept" }, (ack: { error?: string }) => {
       setBusy(false);
       if (ack?.error) {
-        alert(ack.error);
+        toast.error(ack.error);
         return;
       }
       void load();
@@ -123,7 +117,7 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
 
   if (notFound) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-100 dark:bg-zinc-950">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-zinc-100 dark:bg-zinc-950">
         <p className="text-zinc-500 dark:text-zinc-400">用户不存在</p>
         <Link href="/" className="text-sm text-blue-600 hover:underline dark:text-blue-400">
           返回首页
@@ -134,7 +128,7 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
 
   if (!user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-100 dark:bg-zinc-950">
+      <div className="flex min-h-dvh items-center justify-center bg-zinc-100 dark:bg-zinc-950">
         <Loader2 className="h-6 w-6 animate-spin text-zinc-400" />
       </div>
     );
@@ -143,7 +137,7 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
   const isOnline = online.has(user.id);
 
   return (
-    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950">
+    <div className="min-h-dvh bg-zinc-100 dark:bg-zinc-950">
       <div className="mx-auto max-w-xl px-4 py-6">
         <header className="mb-4 flex items-center gap-3">
           <button
@@ -168,7 +162,7 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
             {user.username && <div className="text-sm text-zinc-500 dark:text-zinc-400">@{user.username}</div>}
           </div>
           <div className="text-sm text-zinc-500 dark:text-zinc-400">
-            {isOnline ? <span className="text-green-600 dark:text-green-400">在线</span> : formatLastSeen(user.lastSeenAt)}
+            {isOnline ? <span className="text-green-600 dark:text-green-400">在线</span> : formatLastSeen(user.lastSeenAt, true)}
           </div>
           {user.bio && (
             <p className="max-w-sm text-center text-sm whitespace-pre-wrap text-zinc-600 dark:text-zinc-300">{user.bio}</p>
@@ -178,31 +172,23 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
             {user.isSelf ? (
               <Link
                 href="/profile"
-                className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-br from-brand-from to-brand-to px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:from-brand-from-hover hover:to-brand-to-hover active:scale-[0.98]"
               >
                 编辑资料
               </Link>
             ) : (
               <>
                 {(user.relation === "friend" || user.relation === "none") && (
-                  <button
-                    onClick={() => void openChat()}
-                    disabled={busy}
-                    className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    <MessageSquare className="h-4 w-4" />
+                  <Button onClick={() => void openChat()} disabled={busy}>
+                    <MessageSquare />
                     发消息
-                  </button>
+                  </Button>
                 )}
                 {user.relation === "none" && (
-                  <button
-                    onClick={addFriend}
-                    disabled={busy}
-                    className="flex items-center gap-1.5 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                  >
-                    <UserPlus className="h-4 w-4" />
+                  <Button variant="secondary" onClick={addFriend} disabled={busy}>
+                    <UserPlus />
                     加好友
-                  </button>
+                  </Button>
                 )}
                 {user.relation === "pending_sent" && (
                   <span className="flex items-center gap-1.5 rounded-lg border border-zinc-300 px-4 py-2 text-sm text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
@@ -211,14 +197,10 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
                   </span>
                 )}
                 {user.relation === "pending_received" && user.requestId && (
-                  <button
-                    onClick={() => acceptRequest(user.requestId!)}
-                    disabled={busy}
-                    className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    <Check className="h-4 w-4" />
+                  <Button onClick={() => acceptRequest(user.requestId!)} disabled={busy}>
+                    <Check />
                     通过好友请求
-                  </button>
+                  </Button>
                 )}
               </>
             )}

@@ -16,6 +16,8 @@ import FriendList from "@/components/FriendList";
 import FavoritesDialog from "@/components/FavoritesDialog";
 import GlobalSearchDialog from "@/components/GlobalSearchDialog";
 import Avatar from "@/components/Avatar";
+import IconButton from "@/components/ui/IconButton";
+import { toast } from "@/components/Toast";
 import { cn } from "@/lib/utils";
 
 type ConversationStatePayload = {
@@ -28,6 +30,7 @@ type ConversationStatePayload = {
 export default function ChatApp({ me }: { me: UserLite }) {
   const [meInfo, setMeInfo] = useState<UserLite>(me);
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
+  const [convsLoaded, setConvsLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [showNewChat, setShowNewChat] = useState(false);
@@ -41,6 +44,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/conversations");
+    setConvsLoaded(true);
     if (res.ok) {
       const data = await res.json();
       setConversations(data.conversations);
@@ -199,7 +203,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
     });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      alert(data.error ?? "更新会话状态失败");
+      toast.error(data.error ?? "更新会话状态失败");
       return;
     }
     if (state.closed) setActiveId((prev) => (prev === id ? null : prev));
@@ -232,7 +236,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      alert(data.error ?? "创建会话失败");
+      toast.error(data.error ?? "创建会话失败");
       return;
     }
     const { id } = await res.json();
@@ -254,65 +258,33 @@ export default function ChatApp({ me }: { me: UserLite }) {
   }
 
   return (
-    <div className="flex h-screen bg-zinc-100 dark:bg-zinc-950">
-      <aside className="w-80 shrink-0 flex flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="flex h-dvh bg-zinc-100 dark:bg-zinc-950">
+      <aside
+        className={cn(
+          "w-full flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:w-80 md:shrink-0",
+          active ? "hidden md:flex" : "flex"
+        )}
+      >
         <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
           <Link
             href="/profile"
             title="个人资料"
-            className="flex items-center gap-2 rounded-lg px-1 py-0.5 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-0.5 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <Avatar name={meInfo.name} avatarUrl={meInfo.avatarUrl} size="sm" />
-            <span className="font-medium text-zinc-900 dark:text-zinc-100">{meInfo.name}</span>
+            <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">{meInfo.name}</span>
           </Link>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setShowGlobalSearch(true)}
-              title="全局搜索"
-              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <Search className="h-4.5 w-4.5" />
-            </button>
-            <button
-              onClick={() => setShowFavorites(true)}
-              title="我的收藏"
-              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <Star className="h-4.5 w-4.5" />
-            </button>
-            <button
-              onClick={() => setShowFriendRequests(true)}
-              title="好友请求"
-              className="relative rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <UserPlus className="h-4.5 w-4.5" />
-              {requestCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-medium text-white">
-                  {requestCount}
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => setShowNewChat(true)}
-              title="新聊天"
-              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <MessageSquarePlus className="h-4.5 w-4.5" />
-            </button>
-            <button
-              onClick={toggle}
+          <div className="flex shrink-0 items-center gap-1">
+            <IconButton icon={<Search />} title="全局搜索" onClick={() => setShowGlobalSearch(true)} />
+            <IconButton icon={<Star />} title="我的收藏" onClick={() => setShowFavorites(true)} />
+            <IconButton icon={<UserPlus />} title="好友请求" badge={requestCount} onClick={() => setShowFriendRequests(true)} />
+            <IconButton icon={<MessageSquarePlus />} title="新聊天" onClick={() => setShowNewChat(true)} />
+            <IconButton
+              icon={dark ? <Sun /> : <Moon />}
               title={dark ? "切换到浅色模式" : "切换到深色模式"}
-              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              {dark ? <Sun className="h-4.5 w-4.5" /> : <Moon className="h-4.5 w-4.5" />}
-            </button>
-            <button
-              onClick={() => signOut({ callbackUrl: "/login" })}
-              title="退出登录"
-              className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-red-500 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-800"
-            >
-              <LogOut className="h-4.5 w-4.5" />
-            </button>
+              onClick={toggle}
+            />
+            <IconButton icon={<LogOut />} title="退出登录" danger onClick={() => signOut({ callbackUrl: "/login" })} />
           </div>
         </header>
         <div className="flex border-b border-zinc-200 dark:border-zinc-800">
@@ -344,6 +316,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
         {tab === "chats" ? (
           <ConversationList
             conversations={conversations}
+            loading={!convsLoaded}
             activeId={activeId}
             online={online}
             meId={me.id}
@@ -357,7 +330,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
         )}
       </aside>
 
-      <main className="flex-1 flex flex-col min-w-0">
+      <main className={cn("flex-1 min-w-0 flex-col", active ? "flex" : "hidden md:flex")}>
         {active ? (
           <ChatWindow
             key={active.id + (searchSeed?.convId === active.id ? `-${searchSeed.n}` : "")}
@@ -368,6 +341,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
             initialSearch={searchSeed?.convId === active.id ? searchSeed.keyword : undefined}
             onReadSent={() => {}}
             onChanged={refresh}
+            onBack={() => setActiveId(null)}
           />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 text-zinc-400 dark:text-zinc-500">

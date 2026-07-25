@@ -6,8 +6,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MessageSquare, UserRound, Pencil } from "lucide-react";
 import Avatar from "@/components/Avatar";
+import { toast } from "@/components/Toast";
+import { useIsTouch } from "@/lib/useIsTouch";
 import type { UserProfileWithRelation } from "@/lib/types";
 import { displayName } from "@/lib/types";
+import Button from "@/components/ui/Button";
+import { formatLastSeen } from "@/lib/format";
 
 const TTL = 60_000;
 const cache = new Map<string, { data: UserProfileWithRelation; ts: number }>();
@@ -27,16 +31,6 @@ async function fetchProfile(userId: string): Promise<UserProfileWithRelation | n
   return user;
 }
 
-function formatLastSeen(iso?: string | null) {
-  if (!iso) return "离线";
-  const d = new Date(iso);
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  return sameDay
-    ? `最后在线 ${d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
-    : `最后在线 ${d.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}`;
-}
-
 const CARD_W = 288;
 const CARD_H = 230;
 
@@ -54,6 +48,7 @@ export default function HoverProfileCard({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const isTouch = useIsTouch();
   const triggerRef = useRef<HTMLSpanElement>(null);
   const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -118,7 +113,7 @@ export default function HoverProfileCard({
     setBusy(false);
     setOpen(false);
     if (!res.ok || !data.id) {
-      alert(data.error ?? "创建会话失败");
+      toast.error(data.error ?? "创建会话失败");
       return;
     }
     router.push(`/?c=${data.id}`);
@@ -127,14 +122,20 @@ export default function HoverProfileCard({
   const name = profile?.name ?? fallback.name;
   const avatarUrl = profile?.avatarUrl ?? fallback.avatarUrl ?? null;
   const self = isSelf ?? profile?.isSelf ?? false;
-  const statusText = online === true ? "在线" : formatLastSeen(profile?.lastSeenAt);
+  const statusText = online === true ? "在线" : formatLastSeen(profile?.lastSeenAt, true);
   const title = profile ? displayName(profile) : name;
 
   return (
-    <span ref={triggerRef} onMouseEnter={onEnter} onMouseLeave={onLeave} className="inline-flex shrink-0">
+    <span
+      ref={triggerRef}
+      onMouseEnter={isTouch ? undefined : onEnter}
+      onMouseLeave={isTouch ? undefined : onLeave}
+      className="inline-flex shrink-0"
+    >
       {children}
       {open &&
         pos &&
+        !isTouch &&
         createPortal(
           <div
             onMouseEnter={onEnter}
@@ -179,24 +180,20 @@ export default function HoverProfileCard({
               {self ? (
                 <Link
                   href="/profile"
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-br from-brand-from to-brand-to px-2.5 py-1 text-xs font-medium text-white shadow-sm transition-all hover:from-brand-from-hover hover:to-brand-to-hover active:scale-[0.98]"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   编辑资料
                 </Link>
               ) : (
                 <>
-                  <button
-                    onClick={() => void openChat()}
-                    disabled={busy}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    <MessageSquare className="h-3.5 w-3.5" />
+                  <Button size="sm" className="flex-1" onClick={() => void openChat()} disabled={busy}>
+                    <MessageSquare />
                     发消息
-                  </button>
+                  </Button>
                   <Link
                     href={`/users/${userId}`}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
                   >
                     <UserRound className="h-3.5 w-3.5" />
                     查看资料

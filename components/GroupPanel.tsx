@@ -8,6 +8,11 @@ import { getSocket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
 import Avatar from "@/components/Avatar";
 import HoverProfileCard from "@/components/UserHoverCard";
+import { toast } from "@/components/Toast";
+import { confirmDialog } from "@/components/ConfirmDialog";
+import Button from "@/components/ui/Button";
+import IconButton from "@/components/ui/IconButton";
+import { Input, Textarea } from "@/components/ui/Input";
 
 type Ack = { error?: string; ok?: boolean; added?: boolean; pending?: boolean };
 
@@ -54,14 +59,16 @@ export default function GroupPanel({
       return;
     }
     const ack = await emit("group:update", { conversationId: conversation.id, name: trimmed });
-    if (ack.error) alert(ack.error);
+    if (ack.error) toast.error(ack.error);
+    else toast.success("群名已更新");
     setEditingName(false);
     onChanged();
   }
 
   async function saveAnnouncement() {
     const ack = await emit("group:update", { conversationId: conversation.id, announcement: announcementValue });
-    if (ack.error) alert(ack.error);
+    if (ack.error) toast.error(ack.error);
+    else toast.success("群公告已更新");
     setEditingAnnouncement(false);
     onChanged();
   }
@@ -75,19 +82,25 @@ export default function GroupPanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fileName: file.name, mimeType: file.type, size: file.size }),
     });
-    if (!presign.ok) return alert("上传失败");
+    if (!presign.ok) return toast.error("上传失败");
     const { uploadUrl, url } = await presign.json();
     const put = await fetch(uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
-    if (!put.ok) return alert("上传失败");
+    if (!put.ok) return toast.error("上传失败");
     const ack = await emit("group:update", { conversationId: conversation.id, avatarUrl: url });
-    if (ack.error) alert(ack.error);
+    if (ack.error) toast.error(ack.error);
     onChanged();
   }
 
   async function removeMember(u: UserLite) {
-    if (!confirm(`确定把 ${u.name} 移出群聊吗？`)) return;
+    const ok = await confirmDialog({
+      title: "移出成员",
+      description: `确定把 ${u.name} 移出群聊吗？`,
+      confirmText: "移出",
+      danger: true,
+    });
+    if (!ok) return;
     const ack = await emit("group:member:remove", { conversationId: conversation.id, userId: u.id });
-    if (ack.error) alert(ack.error);
+    if (ack.error) toast.error(ack.error);
     onChanged();
   }
 
@@ -106,30 +119,42 @@ export default function GroupPanel({
     setInviting(false);
     setShowInvite(false);
     setInviteSelected([]);
-    if (errors.length) alert(errors.join("\n"));
-    else if (addedCount > 0 && pendingCount === 0) alert("已加入群聊");
-    else alert("邀请已发送，等待群主审批");
+    if (errors.length) toast.error(errors.join("；"));
+    else if (addedCount > 0 && pendingCount === 0) toast.success("已加入群聊");
+    else toast.info("邀请已发送，等待群主审批");
     onChanged();
   }
 
   async function respondInvite(inviteId: string, action: "approve" | "decline") {
     const ack = await emit("group:invite:respond", { inviteId, action });
-    if (ack.error) alert(ack.error);
+    if (ack.error) toast.error(ack.error);
     onChanged();
   }
 
   async function leave() {
-    if (!confirm("确定退出群聊吗？")) return;
+    const ok = await confirmDialog({
+      title: "退出群聊",
+      description: "确定退出群聊吗？",
+      confirmText: "退出",
+      danger: true,
+    });
+    if (!ok) return;
     const ack = await emit("group:leave", { conversationId: conversation.id });
-    if (ack.error) alert(ack.error);
+    if (ack.error) toast.error(ack.error);
     onClose();
     onChanged();
   }
 
   async function dissolve() {
-    if (!confirm("确定解散群聊吗？所有消息记录将被删除。")) return;
+    const ok = await confirmDialog({
+      title: "解散群聊",
+      description: "确定解散群聊吗？所有消息记录将被删除。",
+      confirmText: "解散",
+      danger: true,
+    });
+    if (!ok) return;
     const ack = await emit("group:dissolve", { conversationId: conversation.id });
-    if (ack.error) alert(ack.error);
+    if (ack.error) toast.error(ack.error);
     onClose();
     onChanged();
   }
@@ -139,15 +164,10 @@ export default function GroupPanel({
   const pendingInvites = conversation.pendingInvites ?? [];
 
   return (
-    <div className="flex h-full w-80 shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="fixed inset-0 z-40 flex h-full w-full flex-col border-l border-zinc-200 bg-white animate-fade-in dark:border-zinc-800 dark:bg-zinc-900 md:static md:z-auto md:w-80 md:shrink-0">
       <header className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <span className="font-medium text-zinc-900 dark:text-zinc-100">群信息</span>
-        <button
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-300"
-        >
-          <X className="h-4.5 w-4.5" />
-        </button>
+        <IconButton icon={<X />} title="关闭" onClick={onClose} />
       </header>
 
       <div className="flex-1 overflow-y-auto">
@@ -156,26 +176,18 @@ export default function GroupPanel({
           <button
             onClick={() => isOwner && avatarInputRef.current?.click()}
             title={isOwner ? "更换群头像" : undefined}
-            className={cn(
-              "h-16 w-16 overflow-hidden rounded-full flex items-center justify-center",
-              isOwner && "cursor-pointer hover:opacity-80 transition-opacity"
-            )}
+            className={cn(isOwner && "cursor-pointer hover:opacity-80 transition-opacity")}
           >
-            {conversation.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={conversation.avatarUrl} alt="群头像" className="h-full w-full object-cover" />
-            ) : (
-              <Avatar name="群" size="lg" />
-            )}
+            <Avatar name="群" avatarUrl={conversation.avatarUrl} size="lg" />
           </button>
           {editingName ? (
             <div className="flex w-full items-center gap-2">
-              <input
+              <Input
                 autoFocus
                 value={nameValue}
                 onChange={(e) => setNameValue(e.target.value)}
                 maxLength={50}
-                className="flex-1 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100"
+                className="flex-1 px-2 py-1"
               />
               <button onClick={saveName} className="text-sm text-blue-600 dark:text-blue-400">保存</button>
               <button onClick={() => { setEditingName(false); setNameValue(conversation.name ?? ""); }} className="text-sm text-zinc-400">取消</button>
@@ -201,14 +213,14 @@ export default function GroupPanel({
           </div>
           {editingAnnouncement ? (
             <div className="flex flex-col gap-2">
-              <textarea
+              <Textarea
                 autoFocus
                 value={announcementValue}
                 onChange={(e) => setAnnouncementValue(e.target.value)}
                 rows={3}
                 maxLength={500}
                 placeholder="输入群公告…"
-                className="w-full resize-none rounded-lg border border-zinc-300 bg-transparent px-2 py-1 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100"
+                className="px-2 py-1"
               />
               <div className="flex justify-end gap-2">
                 <button onClick={() => setEditingAnnouncement(false)} className="text-sm text-zinc-400">取消</button>
@@ -231,7 +243,7 @@ export default function GroupPanel({
                   <span className="text-zinc-400 dark:text-zinc-500"> 邀请 </span>
                   <span className="font-medium">{inv.invitee.name}</span>
                 </div>
-                <button onClick={() => respondInvite(inv.id, "approve")} className="rounded bg-blue-600 px-2 py-0.5 text-xs text-white transition-colors hover:bg-blue-700">同意</button>
+                <Button size="sm" onClick={() => respondInvite(inv.id, "approve")}>同意</Button>
                 <button onClick={() => respondInvite(inv.id, "decline")} className="rounded px-2 py-0.5 text-xs text-zinc-500 transition-colors hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800">拒绝</button>
               </div>
             ))}
@@ -268,13 +280,13 @@ export default function GroupPanel({
               </div>
               <div className="mt-2 flex justify-end gap-2">
                 <button onClick={() => { setShowInvite(false); setInviteSelected([]); }} className="text-xs text-zinc-400">取消</button>
-                <button
+                <Button
+                  size="sm"
                   onClick={sendInvites}
                   disabled={inviteSelected.length === 0 || inviting}
-                  className="rounded bg-blue-600 px-2 py-1 text-xs text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
                 >
                   {inviting ? "邀请中…" : `邀请（${inviteSelected.length}）`}
-                </button>
+                </Button>
               </div>
             </div>
           )}
