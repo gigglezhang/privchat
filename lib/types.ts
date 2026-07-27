@@ -52,11 +52,25 @@ export type ReactionDTO = {
   userId: string;
 };
 
+export type MergedMessageItem = {
+  senderName: string;
+  senderAvatarUrl: string | null;
+  type: "text" | "image" | "file" | "audio" | "video";
+  content: string;
+  createdAt: string;
+  attachments: AttachmentDTO[];
+};
+
+export type MergedContent = {
+  title: string;
+  messages: MergedMessageItem[];
+};
+
 export type MessageDTO = {
   id: string;
   conversationId: string;
   senderId: string;
-  type: "text" | "image" | "file" | "audio" | "video" | "system";
+  type: "text" | "image" | "file" | "audio" | "video" | "system" | "merged";
   content: string;
   replyToId: string | null;
   mentionIds: string[];

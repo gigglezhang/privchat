@@ -28,6 +28,7 @@ function preview(c: ConversationDTO, meId: string) {
   if (m.type === "file") return `${prefix}[文件] ${m.attachments?.[0]?.fileName ?? ""}`;
   if (m.type === "audio") return `${prefix}[语音]`;
   if (m.type === "video") return `${prefix}[视频]`;
+  if (m.type === "merged") return `${prefix}[聊天记录]`;
   return prefix + m.content;
 }
 

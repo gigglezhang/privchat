@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Users, Loader2, Forward, X, MessageCircle, ArrowLeft } from "lucide-react";
+import { Search, Users, Loader2, Forward, X, MessageCircle, ArrowLeft, Layers } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import type { AttachmentDTO, ConversationDTO, MessageDTO, UserLite } from "@/lib/types";
 import MessageBubble from "@/components/MessageBubble";
@@ -70,6 +70,7 @@ export default function ChatWindow({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null);
   const [showForward, setShowForward] = useState(false);
+  const [forwardMode, setForwardMode] = useState<"single" | "merged">("single");
   const [readReceiptFor, setReadReceiptFor] = useState<MessageDTO | null>(null);
   const [favIds, setFavIds] = useState<Set<string>>(new Set());
 
@@ -323,9 +324,10 @@ export default function ChatWindow({
   function confirmForward(targetConversationId: string) {
     if (!selectedIds || selectedIds.size === 0) return;
     const ids = messages.filter((m) => selectedIds.has(m.id)).map((m) => m.id);
-    getSocket().emit("message:forward", { messageIds: ids, targetConversationId }, (res: { error?: string; count?: number }) => {
+    const event = forwardMode === "merged" ? "message:forward-merged" : "message:forward";
+    getSocket().emit(event, { messageIds: ids, targetConversationId }, (res: { error?: string; count?: number }) => {
       if (res?.error) toast.error(res.error);
-      else toast.success(`已转发 ${res?.count ?? ids.length} 条消息`);
+      else toast.success(forwardMode === "merged" ? "已合并转发" : `已转发 ${res?.count ?? ids.length} 条消息`);
     });
     setShowForward(false);
     setSelectedIds(null);
@@ -525,12 +527,21 @@ export default function ChatWindow({
                 取消
               </button>
               <Button
-                onClick={() => setShowForward(true)}
+                variant="secondary"
+                onClick={() => { setForwardMode("single"); setShowForward(true); }}
                 disabled={selectedIds.size === 0}
                 className="px-3 py-1.5"
               >
                 <Forward />
-                转发
+                逐条转发
+              </Button>
+              <Button
+                onClick={() => { setForwardMode("merged"); setShowForward(true); }}
+                disabled={selectedIds.size === 0}
+                className="px-3 py-1.5"
+              >
+                <Layers />
+                合并转发
               </Button>
             </div>
           </div>

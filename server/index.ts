@@ -44,7 +44,7 @@ async function getUserIdFromCookie(cookieHeader?: string): Promise<string | null
 
 const onlineUsers = new Map<string, number>(); // userId -> socket count
 
-const VALID_MESSAGE_TYPES = new Set(["text", "image", "file", "audio", "video"]);
+const VALID_MESSAGE_TYPES = new Set(["text", "image", "file", "audio", "video", "merged"]);
 const MAX_TEXT_LENGTH = 4000;
 const REACTION_EMOJIS = new Set(["👍", "❤️", "😂", "😮", "😢", "🙏"]);
 
@@ -308,6 +308,93 @@ app.prepare().then(() => {
           data: { lastReadAt: new Date() },
         });
         ack?.({ ok: true, count: created.length });
+      } catch {
+        ack?.({ error: "forward failed" });
+      }
+    });
+
+    socket.on("message:forward-merged", async (payload, ack) => {
+      try {
+        const { messageIds, targetConversationId } = payload ?? {};
+        if (!Array.isArray(messageIds) || messageIds.length === 0 || messageIds.length > 20 || !targetConversationId) {
+          return ack?.({ error: "invalid" });
+        }
+        const targetMember = await prisma.conversationMember.findUnique({
+          where: { conversationId_userId: { conversationId: targetConversationId, userId } },
+        });
+        if (!targetMember) return ack?.({ error: "not a member" });
+
+        const myMemberships = await prisma.conversationMember.findMany({
+          where: { userId },
+          select: { conversationId: true },
+        });
+        const myConvIds = new Set(myMemberships.map((m) => m.conversationId));
+
+        const sources = await prisma.message.findMany({
+          where: { id: { in: messageIds } },
+          include: { attachments: true, sender: { select: { name: true, avatarUrl: true } } },
+          orderBy: { createdAt: "asc" },
+        });
+        const forwardable = sources.filter(
+          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system"
+        );
+        if (forwardable.length === 0) return ack?.({ error: "没有可转发的消息" });
+
+        const sourceConvId = forwardable[0].conversationId;
+        const sourceConv = await prisma.conversation.findUnique({
+          where: { id: sourceConvId },
+          include: { members: { include: { user: { select: { name: true } } } } },
+        });
+
+        let title = "聊天记录";
+        if (sourceConv) {
+          if (sourceConv.type === "group") {
+            title = `${sourceConv.name ?? "群聊"}的聊天记录`;
+          } else {
+            const names = sourceConv.members.map((m) => m.user.name);
+            title = names.length === 2 ? `${names[0]}和${names[1]}的聊天记录` : "聊天记录";
+          }
+        }
+
+        const mergedMessages = forwardable.map((m) => ({
+          senderName: m.sender.name,
+          senderAvatarUrl: m.sender.avatarUrl,
+          type: m.type === "merged" ? "text" : m.type,
+          content: m.type === "merged" ? "[聊天记录]" : m.content,
+          createdAt: m.createdAt.toISOString(),
+          attachments: m.type === "merged" ? [] : m.attachments.map((a) => ({
+            fileName: a.fileName,
+            mimeType: a.mimeType,
+            size: a.size,
+            objectKey: a.objectKey,
+            url: a.url,
+            width: a.width,
+            height: a.height,
+            duration: a.duration,
+          })),
+        }));
+
+        const message = await prisma.message.create({
+          data: {
+            conversationId: targetConversationId,
+            senderId: userId,
+            type: "merged",
+            content: JSON.stringify({ title, messages: mergedMessages }),
+          },
+          include: messageInclude,
+        });
+
+        await prisma.conversation.update({
+          where: { id: targetConversationId },
+          data: { updatedAt: new Date() },
+        });
+        await reopenClosedConversation(targetConversationId, message.createdAt);
+        await prisma.conversationMember.update({
+          where: { conversationId_userId: { conversationId: targetConversationId, userId } },
+          data: { lastReadAt: new Date() },
+        });
+        io.to(`conv:${targetConversationId}`).emit("message:new", message);
+        ack?.({ ok: true, count: 1 });
       } catch {
         ack?.({ error: "forward failed" });
       }

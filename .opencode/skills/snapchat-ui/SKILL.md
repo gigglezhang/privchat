@@ -1,6 +1,6 @@
 ---
 name: snapchat-ui
-description: 前端组件结构与样式约定：ChatApp/ChatWindow/MessageBubble/MessageInput 职责划分、Tailwind + cn()、lib/types.ts 共享类型、中文文案、ESLint 常见错误规避。当用户提到组件、UI、样式、新页面、前端、气泡、输入框时使用。
+description: 前端组件结构与样式约定：ChatApp/ChatWindow/MessageBubble/MessageInput 职责划分、Tailwind + cn()、lib/types.ts 共享类型、中文文案、浮层 createPortal 渲染约定、ESLint 常见错误规避。当用户提到组件、UI、样式、新页面、前端、气泡、输入框、弹窗、浮层时使用。
 ---
 
 # SnapChat 前端约定
@@ -23,6 +23,11 @@ description: 前端组件结构与样式约定：ChatApp/ChatWindow/MessageBubbl
 
 ## 共享类型
 `lib/types.ts`：UserLite / AttachmentDTO / MessageDTO / ConversationDTO。新增字段时先改这里。MessageDTO 有可选 `pending`（乐观更新标记）。
+
+## 浮层/弹窗组件渲染约定
+凡是 `position: fixed` 的浮层（Dialog、Lightbox、右键菜单、ActionSheet、HoverCard），必须用 `createPortal(jsx, document.body)` 挂到 body，**不要**内联渲染在消息气泡/列表项内部。
+- 原因：最新消息外层有 `animate-fade-in-up`（`transform: translateY` + `animation-fill-mode: both`，见 `globals.css`），transform 会让该元素成为 fixed 子元素的**包含块**，导致遮罩不再铺满视口，还被滚动容器 `overflow-y-auto` 裁剪。合并转发消息永远是最后一条，所以内联 Dialog 必然显示异常。
+- 现有正确实现参考：`components/Lightbox.tsx`、`MessageContextMenu.tsx`、`MessageActionSheet.tsx` 均 `createPortal(..., document.body)`。
 
 ## 滚动与状态细节（ChatWindow）
 - `stickBottom` ref 记录是否贴底：新消息到达时仅当贴底才 `scrollToBottom`。

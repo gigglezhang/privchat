@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Check } from "lucide-react";
-import type { MessageDTO } from "@/lib/types";
+import { AlertCircle, Check, ChevronRight } from "lucide-react";
+import type { MessageDTO, MergedContent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useIsTouch } from "@/lib/useIsTouch";
 import { useLongPress } from "@/lib/useLongPress";
@@ -12,12 +12,48 @@ import HoverProfileCard from "@/components/UserHoverCard";
 import Lightbox from "@/components/Lightbox";
 import MessageActionSheet from "@/components/MessageActionSheet";
 import MessageContextMenu from "@/components/MessageContextMenu";
+import MergedMessagesDialog from "@/components/MergedMessagesDialog";
 import { Textarea } from "@/components/ui/Input";
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function MergedCard({ content }: { content: string }) {
+  const [showDetail, setShowDetail] = useState(false);
+  let data: MergedContent | null = null;
+  try {
+    data = JSON.parse(content) as MergedContent;
+  } catch {
+    return <span>[聊天记录]</span>;
+  }
+
+  const preview = data.messages.slice(0, 3);
+
+  return (
+    <>
+      <button
+        onClick={() => setShowDetail(true)}
+        className="flex w-64 flex-col gap-1.5 text-left"
+      >
+        <span className="text-sm font-medium">{data.title}</span>
+        <span className="flex flex-col gap-0.5">
+          {preview.map((msg, i) => (
+            <span key={i} className="truncate text-xs opacity-70">
+              {msg.senderName}: {msg.type === "text" ? msg.content : `[${msg.type === "image" ? "图片" : msg.type === "file" ? "文件" : msg.type === "audio" ? "语音" : "视频"}]`}
+            </span>
+          ))}
+        </span>
+        <span className="flex items-center gap-0.5 border-t border-zinc-200/60 pt-1 text-xs opacity-50 dark:border-zinc-700/60">
+          聊天记录
+          <ChevronRight className="h-3 w-3" />
+        </span>
+      </button>
+      {showDetail && <MergedMessagesDialog content={content} onClose={() => setShowDetail(false)} />}
+    </>
+  );
 }
 
 function MessageContent({ message: m, isOwn }: { message: MessageDTO; isOwn: boolean }) {
@@ -74,6 +110,10 @@ function MessageContent({ message: m, isOwn }: { message: MessageDTO; isOwn: boo
         </span>
       </a>
     );
+  }
+
+  if (m.type === "merged") {
+    return <MergedCard content={m.content} />;
   }
 
   return (
