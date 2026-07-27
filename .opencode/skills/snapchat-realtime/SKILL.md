@@ -29,6 +29,16 @@ description: 新增/修改 Socket.io 实时功能的标准流程：server/index.
 - `lib/socket.ts` 的 `getSocket()` 是单例；`useSocketEvent` 的 handler 是泛型 `(...args: T)`，不要用 `any`（ESLint 报错）。
 - 乐观更新模式：先插入 `{ id: 'temp-...', pending: true }` 的消息，ack 后替换或移除。参考 `components/ChatWindow.tsx` 的 `send()`。
 - 撤回限制 2 分钟（服务端判断）；时间相关判断不能放在 React render 里（lint 规则禁止 `Date.now()` during render），放事件 handler 里。
+- **监听器时序竞态**：服务端可能在 ack 返回前就向房间广播（如 start 后立即推状态）。客户端/测试脚本必须**先注册事件监听，再触发动作**；重要状态最好在 ack 里带全量兜底（games 的 join ack 即此模式）。踩过：round-private 在监听注册前到达，永久丢失。
+- **纯广播无状态事件**（表情喝彩、在线计数等轻互动）：handler 做格式校验（白名单或长度/字符集）+ 每 socket 节流（如 800ms），直接 `io.to(room).emit`，不落库不 ack。参考 games `game:react`。
+
+## API 路由发消息的副作用对齐
+REST 路由（如 `app/api/games/session`）里直接 `prisma.message.create` 发消息时，必须复刻 socket 发消息路径的全部副作用，否则行为不一致（踩过：游戏邀请在已关闭会话里丢失）：
+1. `conversation.updatedAt` 刷新（列表排序）
+2. 发送者 `lastReadAt` 更新
+3. **reopenClosedConversation**：`closedAt <= 消息时间` 的成员置 `closedAt: null` 并逐个 `io.to('user:{uid}').emit('conv:state', {...})`（参考 server/index.ts:594）
+4. `io.to('conv:{id}').emit('message:new', message)` 广播
+5. 若消息类型禁止 socket 直发（如 game），在 `message:send` handler 里显式拒绝并在转发/收藏路径排除。
 
 ## 端到端测试脚本模板
 在项目根目录建临时 `*-test.mjs`（测试完删除）：

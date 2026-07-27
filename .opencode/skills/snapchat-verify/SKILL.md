@@ -39,6 +39,17 @@ curl -s -b /tmp/c.txt http://localhost:3000/api/conversations  # 会话列表 JS
 ## 5. 媒体链路（涉及上传时）
 预签名 → PUT 到 MinIO → GET 公开 URL 返回 200 → socket 发送带 attachments 的消息 → ack 中 attachments 完整。
 
+## 5b. games 子应用（涉及游戏时）
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3000/login   # 主站 200
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3100/games/  # games 308（basePath 重定向即正常）
+```
+- 双 dev server 必须同时在跑；静态检查 games 侧：`cd games && ./node_modules/.bin/tsc --noEmit && pnpm build`。
+- 401 冒烟：未登录 `POST /api/games/session` 401；错误 `x-internal-secret` 调 `/api/internal/game-result` 401；坏 ticket 调 `/games/api/auth/exchange` 401。
+- E2E 脚本要素见 snapchat-games skill：登录 jar → 建 DM → 创建游戏（body 带 `gameType`）→ 双账号 ticket/exchange → **先注册监听再 start** → 1s ping 驱动 → 断言 round-summary 计分、finished 的 scores/titles、主站卡片 content 终态。
+- 会话关闭场景：B 关闭会话 → A 发起游戏 → B 应实时收到 `conv:state`（closedAt:null）且列表恢复可见。
+- 手工验收（渲染层无法脚本化）：快画不断线、提示弹出画布不白屏、轮末回放、emoji 飘屏、音效与静音开关。
+
 ## 6. 手工 UI 验收点（浏览器开两个窗口/隐身窗口分别登录）
 - 会话列表：最新消息置顶、时间显示、未读角标、选中清零
 - 消息：气泡左右分列、群聊显示发送者名、时间戳、已读/未读标注
@@ -48,5 +59,5 @@ curl -s -b /tmp/c.txt http://localhost:3000/api/conversations  # 会话列表 JS
 - 在线状态：绿点随对方开关页面变化
 
 ## 收尾
-- 删除临时测试脚本（`*-test.mjs`）
-- 不要主动 git commit（本目录非 git 仓库，除非用户要求）
+- 删除临时测试脚本（`*-test.mjs`，或留在 /tmp 下不入库）
+- 不要主动 git commit，除非用户要求

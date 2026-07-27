@@ -6,7 +6,7 @@ description: 启动/排障本项目的开发环境：docker compose 起 PostgreS
 # SnapChat 开发环境
 
 ## 技术栈
-Next.js 16 (App Router) + TypeScript + Tailwind 4 + Prisma 6 + PostgreSQL 16 + Socket.io 4（自定义 server，Redis adapter 多节点）+ Redis 7（adapter 总线 + presence）+ Auth.js v5 (next-auth@beta) + MinIO (S3) + Tauri 2。
+Next.js 16 (App Router) + TypeScript + Tailwind 4 + Prisma 6 + PostgreSQL 16 + Socket.io 4（自定义 server，Redis adapter 多节点）+ Redis 7（adapter 总线 + presence）+ Auth.js v5 (next-auth@beta) + MinIO (S3) + Tauri 2。另含 `games/` 小游戏子应用（独立 Next+Socket.io，见 snapchat-games skill）。
 
 ## 启动步骤（顺序执行）
 ```bash
@@ -15,6 +15,15 @@ pnpm dev                    # tsx watch server/index.ts，Next.js + Socket.io �
 ```
 首次或 schema 变更后：`pnpm prisma migrate dev`。
 注意：`pnpm dev` 依赖本机 :6379 的 Redis（presence/adapter），compose 没起会连不上。
+
+## games 子应用开发
+```bash
+cd games && pnpm dev        # tsx watch server.ts，Next.js + Socket.io 同在 :3100
+```
+- 联调必须主站 :3000 与 games :3100 **同时跑**（ticket 兑换、比分回传都调主站 API）。
+- games 是独立 pnpm workspace（自带 `games/pnpm-workspace.yaml`，勿删）：装依赖不会爬根项目。
+- **爬 workspace 坑**（games/pnpm-workspace.yaml 缺失时才会发生）：`pnpm add` 把 next 链到根 node_modules → turbopack build 报 "workspace root / files outside project directory"。修复：`rm -rf node_modules && pnpm install --ignore-workspace`。
+- 验证：`cd games && ./node_modules/.bin/tsc --noEmit && pnpm build`（games 无 eslint）。
 
 ## 容器化（生产 / 开发两套）
 项目自身已容器化，二选一，**不要与裸机 `pnpm dev` 同时跑**（都占 :3000）。
@@ -39,6 +48,7 @@ docker compose -f docker-compose.dev.yml up -d --build
 - 改业务代码无需重建，tsx watch 会热加载。
 
 **端口占用排查**：`lsof -nP -iTCP:3000 -sTCP:LISTEN`；切换环境前先 `docker compose down` 或 `pkill -f "tsx watch"`。Next 会报 "Another next dev server is already running" 并留 PID，按提示 `kill <pid>`。
+**残留进程跑旧代码**：kill pnpm wrapper（`pnpm dev` 的 PID）杀不掉 tsx 孙进程，旧进程继续监听端口跑旧代码，表现为"改了不生效"、行为时新时旧。用 `lsof -i :<port> -sTCP:LISTEN` 找真实监听 PID，`ps -p <pid> -o command` 确认是 tsx/node 再 kill（注意别误杀另一个项目的 dev server）。
 
 ## 验证命令（改完代码必须跑）
 ```bash
@@ -66,7 +76,7 @@ pnpm tsc --noEmit && pnpm lint && pnpm build
 2. **Prisma 必须用 v6**：Prisma 7 不再支持 schema 里的 `url`，本项目已锁定 `prisma@6 @prisma/client@6`，不要升级。
 3. **tsx watch 重启**：修改 `server/index.ts` 会重启服务器，进行中的 socket 连接会断，测试需重跑。
 4. **Docker 首次拉镜像超时**：配置好 registry-mirrors 后要完全退出并重启 Docker Desktop。
-5. **端口占用**：3000（web/socket）、5432（PG）、6379（Redis）、9000/9001（MinIO）。
+5. **端口占用**：3000（web/socket）、3100（games 子应用）、5432（PG）、6379（Redis）、9000/9001（MinIO）。
 6. **`concurrently` 依赖未使用**，是历史遗留，可忽略。
 
 ## Tauri 桌面端

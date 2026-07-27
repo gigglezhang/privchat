@@ -53,3 +53,16 @@ export async function GET(req: Request) {
 
 ## 文件上传
 `app/api/upload/route.ts`：zod 校验 fileName/mimeType/size（上限 50MB）→ 生成 `userId/uuid.ext` objectKey → `getSignedUrl`（PutObjectCommand，5 分钟有效）→ 返回 `{ uploadUrl, objectKey, url }`。`lib/s3.ts` 的 `publicUrl()` 生成公开访问 URL（bucket 已设匿名下载）。客户端 PUT 到 uploadUrl 后把 attachment 元数据随 `message:send` 发给 socket 持久化。
+
+## 新增消息类型 checklist（如 game）
+1. `server/index.ts`：`VALID_MESSAGE_TYPES` 加类型；需要附件的类型才强制 attachments；敏感类型（game）在 `message:send` 显式拒绝 socket 直发；合并转发/单条转发排除
+2. `lib/types.ts`：MessageDTO type 联合 + 卡片 content 类型（如 GameCardContent）
+3. 创建走 REST 路由（防伪造），副作用对齐见 snapchat-realtime
+4. 预览三处：`components/MessageBubble.tsx`（卡片渲染组件）、`components/ConversationList.tsx`、`lib/notify.ts`
+5. 收藏：`app/api/favorites/route.ts` 排除不可收藏类型
+6. 搜索/归档等其他按 type 过滤的查询按需排除
+
+## 服务间内部 API（子应用回传）
+- 路由放 `app/api/internal/**`，不走 session，用共享密钥：请求头 `x-internal-secret`，服务端 `crypto.timingSafeEqual` 比对（长度先判断防抛异常），zod 校验 body。
+- 参考 `app/api/internal/game-result/route.ts`；调用方（games）用 `MAIN_API_URL` 容器内地址。
+- 更新既有消息卡片后广播**轻量 payload**（只带变化字段，如 `{ messageId, conversationId, content, editedAt: null }` 的 `message:edited`），客户端按 id 局部更新，不重拉列表。
