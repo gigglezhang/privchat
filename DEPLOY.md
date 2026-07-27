@@ -14,7 +14,10 @@
   | postgres | `16-alpine` |
   | minio/minio | `RELEASE.2025-09-07T16-13-09Z` |
   | minio/mc | `RELEASE.2025-08-13T08-35-41Z` |
+  | redis | `7-alpine` |
+  | nginx | `1.27-alpine` |
   | app | `snapchat-app:latest`（本地构建） |
+  | games | `snapchat-games:latest`（本地构建，小游戏子应用） |
 
 > 注：minio/minio 不用最新的 `RELEASE.2025-10-15`，那个是安全事件版本，官方未在 Docker Hub 发布预构建镜像（release 说明要求自行 build 源码），故用上一个已发布镜像 `RELEASE.2025-09-07T16-13-09Z`。
 
@@ -38,21 +41,25 @@ cd ~/snapchat
 ./scripts/build-offline-images.sh
 ```
 
-脚本会：拉 3 个基础镜像 → `docker build` app → 逐个 `docker save` 导出 4 个 tar（不合并、不压缩）→ 生成 sha256。
-产物：`postgres.tar`、`minio.tar`、`mc.tar`、`app.tar` + `images.sha256`。
+脚本会：拉 5 个基础镜像 → `docker build` app + games → 逐个 `docker save` 导出 7 个 tar（不合并、不压缩）→ 生成 sha256。
+产物：`postgres.tar`、`minio.tar`、`mc.tar`、`redis.tar`、`nginx.tar`、`app.tar`、`games.tar` + `images.sha256`。
 
 ## 2. 传到内网机
 
-把以下 8 个文件拷到内网机同一目录（如 `/opt/snapchat/`），保持结构：
+把以下 12 个文件拷到内网机同一目录（如 `/opt/snapchat/`），保持结构：
 
 ```
 /opt/snapchat/
 ├── postgres.tar
 ├── minio.tar
 ├── mc.tar
+├── redis.tar
+├── nginx.tar
 ├── app.tar
+├── games.tar
 ├── images.sha256
 ├── docker-compose.intranet.yml
+├── nginx.conf
 ├── .env.intranet.example
 └── scripts/intranet-deploy.sh
 ```
@@ -81,30 +88,44 @@ bash scripts/intranet-deploy.sh
 ```bash
 # 二选一：docker compose（v2）或 docker-compose（v1），脚本已自动判断
 docker compose -f docker-compose.intranet.yml ps
-curl -fsS http://localhost:3000/login
+curl -fsS http://localhost:8000/login
 docker compose -f docker-compose.intranet.yml logs -f app
 ```
 
-app 容器启动时 `docker-entrypoint.sh` 会自动 `prisma migrate deploy`，首次启动即建表。
+数据库迁移由独立的 `migrate` 一次性容器执行；app 各副本启动时会等待迁移完成（`docker-entrypoint.sh` 轮询 `_prisma_migrations`）再启动，首次启动即建表。
+
+### 3.4 多节点扩缩容
+
+app 是无状态节点（会话 JWT、数据在 PG/MinIO、实时协调在 Redis），用 `--scale` 动态扩缩：
+
+```bash
+docker compose -f docker-compose.intranet.yml up -d --scale app=4
+```
+
+- 客户端固定走 WebSocket，nginx 按 Docker DNS 轮询分发，扩缩容 5 秒内自动感知，无需 reload。
+- 对外访问入口始终是 nginx 的 `:8000`，app 容器不暴露宿主机端口。
+- 建议节点数 2~10；更大规模把 app 容器分布到多台机器（指向同一套 Redis/PG/MinIO），nginx upstream 改为静态列表。
 
 ## 4. 访问
 
-- 应用：`http://<内网IP>:3000`
+- 应用：`http://<内网IP>:8000`（nginx 入口）
 - MinIO 控制台：`http://<内网IP>:9001`（账号 snap / 密码 snapminio）
 
 ## 5. 注意事项
 
 - **内网机不要执行 `up --build` 或 `build`**：无网络会失败。compose 文件无 `build` 段；镜像已 `docker load` 到本地，缺镜像才拉的默认行为不会触发联网。
 - **兼容老 compose**：compose 文件用 `version: "2.4"` + `env_file`，未用 `pull_policy` / `service_completed_successfully` / `${VAR:-default}` 这些 v1（1.26.x）不支持的语法。app 启动不需等待建桶（bucket 仅上传附件时才用，minio-init 自旋重试异步完成）。
-- **端口**：3000 / 5432 / 9000 / 9001。
-- **数据持久化**：named volumes `snapchat_pgdata`、`snapchat_miniodata`，重建容器数据不丢。
-- **升级**：在构建机重新跑 `build-offline-images.sh` → 拷进来 → 内网 `docker load` → `compose up -d`（会重建 app 容器，数据保留）。
+- **端口**：8000（应用入口）/ 5432 / 9000 / 9001；redis:6379 与 app:3000 仅容器网络内部可达。
+- **数据持久化**：named volumes `snapchat_pgdata`、`snapchat_miniodata`，重建容器数据不丢；redis 纯内存（adapter 总线 + presence + 游戏状态），重启自动恢复（进行中的游戏会丢失，聊天里的游戏卡片不受影响）。
+- **games 子应用**：`snapchat-games` 承载「你画我猜」等小游戏，经 nginx 同域 `/games/` 访问，单副本部署（游戏状态在内存锁 + Redis，广播走 redis-adapter）；`GAME_TICKET_SECRET` / `GAME_INTERNAL_SECRET` 必须与 app 一致，否则无法进入游戏或无法回传比分。
+- **升级**：在构建机重新跑 `build-offline-images.sh` → 拷进来 → 内网 `docker load` → `compose up -d`（会重建 migrate/app 容器，migrate 自动应用新迁移，数据保留）。
 
 ## 6. 文件清单
 
 | 文件 | 用途 |
 |---|---|
-| `docker-compose.intranet.yml` | 内网部署编排（`version: "2.4"` + `env_file`，兼容 compose v1/v2；app 用预构建镜像、minio 固定版本） |
+| `docker-compose.intranet.yml` | 内网部署编排（`version: "2.4"` + `env_file`，兼容 compose v1/v2；app 无状态可多副本 `--scale`，redis/nginx/migrate 配套） |
+| `nginx.conf` | 多节点负载均衡：WebSocket Upgrade + Docker DNS 动态解析（扩容免 reload） |
 | `scripts/build-offline-images.sh` | 构建机：pull+build+save+sha256 |
 | `scripts/intranet-deploy.sh` | 内网机：自动识别 compose(v1/v2)+校验+load+up+冒烟 |
 | `.env.intranet.example` | 内网环境变量模板 |

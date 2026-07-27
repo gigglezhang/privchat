@@ -131,7 +131,7 @@ export default function ChatWindow({
     );
   });
 
-  useSocketEvent("message:edited", ({ messageId, conversationId, content, editedAt }: { messageId: string; conversationId: string; content: string; editedAt: string }) => {
+  useSocketEvent("message:edited", ({ messageId, conversationId, content, editedAt }: { messageId: string; conversationId: string; content: string; editedAt: string | null }) => {
     if (conversationId !== convId) return;
     setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content, editedAt } : m)));
   });

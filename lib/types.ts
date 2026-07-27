@@ -66,11 +66,30 @@ export type MergedContent = {
   messages: MergedMessageItem[];
 };
 
+export type GamePlayerScore = {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  score: number;
+};
+
+export type GameCardContent = {
+  gameId: string;
+  gameType: "draw-guess";
+  status: "waiting" | "playing" | "finished" | "cancelled";
+  starterId: string;
+  starterName: string;
+  answer?: string;
+  scores?: GamePlayerScore[];
+  rounds?: number;
+  updatedAt: string;
+};
+
 export type MessageDTO = {
   id: string;
   conversationId: string;
   senderId: string;
-  type: "text" | "image" | "file" | "audio" | "video" | "system" | "merged";
+  type: "text" | "image" | "file" | "audio" | "video" | "system" | "merged" | "game";
   content: string;
   replyToId: string | null;
   mentionIds: string[];

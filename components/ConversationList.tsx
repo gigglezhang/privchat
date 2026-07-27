@@ -29,6 +29,7 @@ function preview(c: ConversationDTO, meId: string) {
   if (m.type === "audio") return `${prefix}[语音]`;
   if (m.type === "video") return `${prefix}[视频]`;
   if (m.type === "merged") return `${prefix}[聊天记录]`;
+  if (m.type === "game") return `${prefix}[你画我猜]`;
   return prefix + m.content;
 }
 

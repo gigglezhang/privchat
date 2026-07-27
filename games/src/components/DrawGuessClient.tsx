@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { createSocket } from "@/lib/socket";
+import type { ClientState, GuessEvent, RoundSummaryEvent, Stroke } from "@/lib/protocol";
+import type { Socket } from "socket.io-client";
+import Lobby from "@/components/Lobby";
+import GameView from "@/components/GameView";
+import FinishedView from "@/components/FinishedView";
+
+type RoundPrivate = { n: number; choices?: string[]; word?: string };
+
+export type ChatItem =
+  | { type: "guess"; g: GuessEvent }
+  | { type: "summary"; s: RoundSummaryEvent };
+
+export default function DrawGuessClient({ ticket }: { ticket: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const [me, setMe] = useState<{ userId: string; name: string } | null>(null);
+  const [state, setState] = useState<ClientState | null>(null);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [chat, setChat] = useState<ChatItem[]>([]);
+  const [roundPrivate, setRoundPrivate] = useState<RoundPrivate | null>(null);
+  const socketRef = useRef<Socket | null>(null);
+  const stateRef = useRef<ClientState | null>(null);
+  stateRef.current = state;
+
+  useEffect(() => {
+    let disposed = false;
+    let socket: Socket | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+    (async () => {
+      try {
+        const res = await fetch("/games/api/auth/exchange", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticket }),
+        });
+        const data = (await res.json().catch(() => null)) as
+          | { me?: { userId: string; name: string }; error?: string }
+          | null;
+        if (!res.ok || !data?.me) {
+          setError(data?.error ?? "票据无效或已过期");
+          return;
+        }
+        if (disposed) return;
+        setMe(data.me);
+
+        socket = createSocket();
+        socketRef.current = socket;
+
+        socket.on("connect", () => {
+          socket?.emit("game:join", {}, (ack: { error?: string; state?: ClientState; strokes?: Stroke[] }) => {
+            if (disposed) return;
+            if (ack?.error) {
+              setError(ack.error);
+              return;
+            }
+            if (ack?.state) setState(ack.state);
+            if (ack?.strokes) setStrokes(ack.strokes);
+          });
+        });
+
+        socket.on("game:state", (s: ClientState) => {
+          setState((prev) => {
+            if (prev?.round?.n !== s.round?.n) {
+              setStrokes([]);
+              setRoundPrivate(null);
+            }
+            return s;
+          });
+        });
+        socket.on("game:stroke", ({ stroke }: { stroke: Stroke }) => {
+          setStrokes((prev) => [...prev, stroke]);
+        });
+        socket.on("game:strokes-clear", () => setStrokes([]));
+        socket.on("game:guess", (g: GuessEvent) => {
+          setChat((prev) => [...prev.slice(-99), { type: "guess", g }]);
+        });
+        socket.on("game:round-summary", (s: RoundSummaryEvent) => {
+          setChat((prev) => [...prev.slice(-99), { type: "summary", s }]);
+        });
+        socket.on("game:round-private", (rp: RoundPrivate) => setRoundPrivate(rp));
+        socket.on("connect_error", () => setError("连接失败，请刷新重试"));
+
+        pingTimer = setInterval(() => {
+          if (stateRef.current?.status === "playing") socket?.emit("game:ping");
+        }, 3000);
+      } catch {
+        if (!disposed) setError("网络错误");
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      if (pingTimer) clearInterval(pingTimer);
+      socket?.disconnect();
+      socketRef.current = null;
+    };
+  }, [ticket]);
+
+  if (error) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-8 text-center">
+        <p className="text-sm text-red-400">{error}</p>
+        <button onClick={() => window.close()} className="text-sm text-zinc-400 underline">
+          关闭页面
+        </button>
+      </main>
+    );
+  }
+
+  if (!me || !state) {
+    return (
+      <main className="flex min-h-screen items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-zinc-500" />
+      </main>
+    );
+  }
+
+  if (state.status === "lobby") {
+    return <Lobby state={state} me={me} socket={socketRef} />;
+  }
+
+  if (state.status === "finished") {
+    return <FinishedView state={state} me={me} />;
+  }
+
+  return (
+    <GameView
+      state={state}
+      me={me}
+      socket={socketRef}
+      strokes={strokes}
+      onLocalStroke={(stroke) => setStrokes((prev) => [...prev, stroke])}
+      chat={chat}
+      roundPrivate={roundPrivate}
+    />
+  );
+}

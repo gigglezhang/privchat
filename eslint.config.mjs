@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 独立部署的游戏子应用（自带 tsconfig，单独校验）
+    "games/**",
   ]),
 ]);
 

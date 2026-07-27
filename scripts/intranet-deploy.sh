@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 内网 Linux amd64 机器上执行。兼容 docker-compose v1(如 1.26.x) 与 docker compose v2。
 # 本脚本与以下文件须放在同一目录（默认结构）：
-#   ./postgres.tar ./minio.tar ./mc.tar ./app.tar ./images.sha256
-#   ./docker-compose.intranet.yml  ./.env.intranet.example
+#   ./postgres.tar ./minio.tar ./mc.tar ./redis.tar ./nginx.tar ./app.tar ./games.tar ./images.sha256
+#   ./docker-compose.intranet.yml  ./nginx.conf  ./.env.intranet.example
 #   ./scripts/intranet-deploy.sh
 # 用法：bash scripts/intranet-deploy.sh
 set -euo pipefail
@@ -13,7 +13,7 @@ cd "$DEPLOY_DIR"
 
 COMPOSE_FILE="docker-compose.intranet.yml"
 SHA="images.sha256"
-TARS=(postgres.tar minio.tar mc.tar app.tar)
+TARS=(postgres.tar minio.tar mc.tar redis.tar nginx.tar app.tar games.tar)
 
 echo "==> 0/6 前置检查：docker / compose / 文件"
 command -v docker >/dev/null || { echo "未找到 docker，请先安装 Docker Engine"; exit 1; }
@@ -30,7 +30,7 @@ fi
 COMPOSE_VER="$("${COMPOSE[@]}" version 2>/dev/null | head -1 || true)"
 echo "使用 compose：${COMPOSE[*]}（$COMPOSE_VER）"
 
-for f in "${TARS[@]}" "$SHA" "$COMPOSE_FILE" ".env.intranet.example"; do
+for f in "${TARS[@]}" "$SHA" "$COMPOSE_FILE" "nginx.conf" ".env.intranet.example"; do
   [ -f "$f" ] || { echo "缺少文件：$f（在 $DEPLOY_DIR）"; exit 1; }
 done
 
@@ -50,7 +50,7 @@ for f in "${TARS[@]}"; do
 done
 
 echo "==> 3/6 确认镜像就位"
-docker images | grep -E 'postgres:16-alpine|minio/minio|minio/mc|snapchat-app' || true
+docker images | grep -E 'postgres:16-alpine|minio/minio|minio/mc|redis:7-alpine|nginx:1.27-alpine|snapchat-app|snapchat-games' || true
 
 echo "==> 4/6 启动服务 (compose up -d)"
 "${COMPOSE[@]}" -f "$COMPOSE_FILE" up -d
@@ -62,10 +62,16 @@ sleep 6
 echo "==> 6/6 冒烟验证"
 echo "--- app 日志尾部 ---"
 "${COMPOSE[@]}" -f "$COMPOSE_FILE" logs --tail=30 app || true
-echo "--- HTTP 冒烟 ---"
-if curl -fsS http://localhost:3000/login >/dev/null 2>&1; then
-  echo "app ok: http://localhost:3000/login 200"
+echo "--- HTTP 冒烟（经 nginx :8000） ---"
+if curl -fsS http://localhost:8000/login >/dev/null 2>&1; then
+  echo "app ok: http://localhost:8000/login 200"
 else
-  echo "app 尚未就绪，可能还在跑 prisma migrate / 启动；稍后再试："
+  echo "app 尚未就绪，可能还在等 prisma migrate / 启动；稍后再试："
   echo "  ${COMPOSE[*]} -f $COMPOSE_FILE logs -f app"
+fi
+if curl -fsS http://localhost:8000/games/ >/dev/null 2>&1; then
+  echo "games ok: http://localhost:8000/games/ 200"
+else
+  echo "games 尚未就绪；稍后查看："
+  echo "  ${COMPOSE[*]} -f $COMPOSE_FILE logs -f games"
 fi

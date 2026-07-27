@@ -1,0 +1,96 @@
+"use client";
+
+import { useState } from "react";
+import { Crown, Loader2, Play, Users } from "lucide-react";
+import type { ClientState } from "@/lib/protocol";
+import type { Socket } from "socket.io-client";
+import type { RefObject } from "react";
+
+export default function Lobby({
+  state,
+  me,
+  socket,
+}: {
+  state: ClientState;
+  me: { userId: string; name: string };
+  socket: RefObject<Socket | null>;
+}) {
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const isStarter = state.starterId === me.userId;
+  const onlineCount = state.players.filter((p) => p.online).length;
+
+  function start() {
+    const s = socket.current;
+    if (!s || starting) return;
+    setStarting(true);
+    setError(null);
+    s.emit("game:start", {}, (ack: { error?: string }) => {
+      setStarting(false);
+      if (ack?.error) setError(ack.error);
+    });
+  }
+
+  return (
+    <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
+      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-xl animate-fade-in-up">
+        <div className="mb-5 text-center">
+          <h1 className="text-2xl font-bold">你画我猜</h1>
+          <p className="mt-1 text-sm text-zinc-400">
+            {isStarter ? "人到齐后开始游戏" : "等待房主开始游戏…"}
+          </p>
+        </div>
+
+        <div className="mb-5 flex items-center gap-2 text-sm text-zinc-400">
+          <Users className="h-4 w-4" />
+          <span>
+            {onlineCount} 位玩家（每人画 1 轮，共 {Math.max(onlineCount, 1)} 轮）
+          </span>
+        </div>
+
+        <ul className="mb-6 flex flex-col gap-2">
+          {state.players.map((p) => (
+            <li
+              key={p.userId}
+              className="flex items-center gap-3 rounded-xl bg-zinc-800/60 px-3 py-2"
+            >
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${p.online ? "bg-emerald-500" : "bg-zinc-600"}`}
+              />
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {p.name}
+                {p.userId === me.userId && <span className="text-zinc-500">（你）</span>}
+              </span>
+              {p.userId === state.starterId && (
+                <Crown className="h-4 w-4 shrink-0 text-amber-400" />
+              )}
+            </li>
+          ))}
+        </ul>
+
+        <div className="mb-6 rounded-xl border border-zinc-800 bg-zinc-800/40 p-3 text-xs leading-relaxed text-zinc-400">
+          <p className="mb-1 font-medium text-zinc-300">计分规则</p>
+          <p>· 猜中得分 = 10 + 剩余秒数（越快猜中分越高，最高 100 分）</p>
+          <p>· 每有一人猜中你的画，画者 +10 分</p>
+          <p>· 每人画 1 轮，总分最高者获胜；中途加入为观战</p>
+        </div>
+
+        {isStarter ? (
+          <button
+            onClick={start}
+            disabled={starting || onlineCount < 2}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-from to-brand-to py-3 font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+          >
+            {starting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}
+            {onlineCount < 2 ? "等待其他玩家加入…" : "开始游戏"}
+          </button>
+        ) : (
+          <div className="rounded-xl bg-zinc-800/60 py-3 text-center text-sm text-zinc-400">
+            房主开始后即可游玩
+          </div>
+        )}
+        {error && <p className="mt-3 text-center text-sm text-red-400">{error}</p>}
+      </div>
+    </main>
+  );
+}

@@ -76,7 +76,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "参数不合法" }, { status: 400 });
 
   const msg = await prisma.message.findUnique({ where: { id: parsed.data.messageId } });
-  if (!msg || msg.recalledAt || msg.type === "system") {
+  if (!msg || msg.recalledAt || msg.type === "system" || msg.type === "game") {
     return NextResponse.json({ error: "消息不可收藏" }, { status: 400 });
   }
   const member = await prisma.conversationMember.findUnique({

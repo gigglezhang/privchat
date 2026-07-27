@@ -44,6 +44,8 @@ export function messagePreview(m: MessageDTO): string {
       return "[语音]";
     case "file":
       return `[文件] ${m.attachments?.[0]?.fileName ?? ""}`.trim();
+    case "game":
+      return "[你画我猜]";
     default:
       return m.content.slice(0, 80);
   }

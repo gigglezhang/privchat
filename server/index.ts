@@ -1,9 +1,12 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { parse } from "node:url";
 import next from "next";
 import { Server } from "socket.io";
+import { createAdapter } from "@socket.io/redis-adapter";
 import { decode } from "next-auth/jwt";
 import { prisma } from "../lib/db";
+import { redis, createRedisConnection } from "../lib/redis";
 import { setIo } from "../lib/socket-server";
 import type { Prisma } from "@prisma/client";
 
@@ -42,9 +45,12 @@ async function getUserIdFromCookie(cookieHeader?: string): Promise<string | null
   }
 }
 
-const onlineUsers = new Map<string, number>(); // userId -> socket count
+const NODE_ID = randomUUID();
+const ONLINE_USERS_KEY = "online_users";
+const userConnKey = (userId: string) => `user_conn:${userId}`;
 
-const VALID_MESSAGE_TYPES = new Set(["text", "image", "file", "audio", "video", "merged"]);
+const VALID_MESSAGE_TYPES = new Set(["text", "image", "file", "audio", "video", "merged", "game"]);
+const MEDIA_MESSAGE_TYPES = new Set(["image", "file", "audio", "video"]);
 const MAX_TEXT_LENGTH = 4000;
 const REACTION_EMOJIS = new Set(["👍", "❤️", "😂", "😮", "😢", "🙏"]);
 
@@ -60,7 +66,52 @@ app.prepare().then(() => {
   });
 
   const io = new Server(httpServer, { path: "/api/socket" });
+  io.adapter(createAdapter(createRedisConnection(), createRedisConnection()));
   setIo(io);
+
+  const pendingPresence = new Map<string, { online: boolean; lastSeenAt?: string }>();
+  let presenceTimer: NodeJS.Timeout | null = null;
+
+  function broadcastPresence(userId: string, data: { online: boolean; lastSeenAt?: string }) {
+    pendingPresence.set(userId, data);
+    presenceTimer ??= setTimeout(() => {
+      presenceTimer = null;
+      const batch = Array.from(pendingPresence);
+      pendingPresence.clear();
+      for (const [uid, d] of batch) {
+        io.emit("presence:update", { userId: uid, ...d });
+      }
+    }, 200);
+  }
+
+  async function reconcilePresence() {
+    try {
+      const sockets = await io.fetchSockets();
+      const counts = new Map<string, number>();
+      for (const s of sockets) {
+        const uid = s.data.userId as string | undefined;
+        if (uid) counts.set(uid, (counts.get(uid) ?? 0) + 1);
+      }
+      const staleKeys = await redis.keys("user_conn:*");
+      const pipeline = redis.pipeline();
+      pipeline.del(ONLINE_USERS_KEY);
+      for (const key of staleKeys) pipeline.del(key);
+      for (const [uid, c] of counts) {
+        pipeline.set(userConnKey(uid), c);
+        pipeline.sadd(ONLINE_USERS_KEY, uid);
+      }
+      await pipeline.exec();
+    } catch (err) {
+      console.error("[presence] reconcile failed", err);
+    }
+  }
+
+  setInterval(async () => {
+    try {
+      const won = await redis.set("presence:reconcile:lock", NODE_ID, "PX", 25000, "NX");
+      if (won === "OK") await reconcilePresence();
+    } catch {}
+  }, 30_000).unref();
 
   io.use(async (socket, next) => {
     const userId = await getUserIdFromCookie(socket.handshake.headers.cookie);
@@ -79,12 +130,20 @@ app.prepare().then(() => {
     });
     for (const m of memberships) socket.join(`conv:${m.conversationId}`);
 
-    const count = (onlineUsers.get(userId) ?? 0) + 1;
-    onlineUsers.set(userId, count);
-    if (count === 1) {
-      io.emit("presence:update", { userId, online: true });
+    let cameOnline = false;
+    try {
+      const count = await redis.incr(userConnKey(userId));
+      if (count === 1) {
+        await redis.sadd(ONLINE_USERS_KEY, userId);
+        cameOnline = true;
+      }
+    } catch (err) {
+      console.error("[presence] incr failed", err);
     }
-    socket.emit("presence:list", Array.from(onlineUsers.keys()));
+    if (cameOnline) broadcastPresence(userId, { online: true });
+    try {
+      socket.emit("presence:list", await redis.smembers(ONLINE_USERS_KEY));
+    } catch {}
 
     socket.on("message:send", async (payload, ack) => {
       try {
@@ -94,9 +153,10 @@ app.prepare().then(() => {
         if (typeof content !== "string" || content.length > MAX_TEXT_LENGTH) {
           return ack?.({ error: "内容过长" });
         }
-        if (type !== "text" && (!Array.isArray(attachments) || attachments.length === 0)) {
+        if (MEDIA_MESSAGE_TYPES.has(type) && (!Array.isArray(attachments) || attachments.length === 0)) {
           return ack?.({ error: "missing attachments" });
         }
+        if (type === "game") return ack?.({ error: "game messages must be created via /api/games/session" });
 
         const member = await prisma.conversationMember.findUnique({
           where: { conversationId_userId: { conversationId, userId } },
@@ -268,7 +328,7 @@ app.prepare().then(() => {
           orderBy: { createdAt: "asc" },
         });
         const forwardable = sources.filter(
-          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system"
+          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system" && m.type !== "game"
         );
         if (forwardable.length === 0) return ack?.({ error: "没有可转发的消息" });
 
@@ -336,7 +396,7 @@ app.prepare().then(() => {
           orderBy: { createdAt: "asc" },
         });
         const forwardable = sources.filter(
-          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system"
+          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system" && m.type !== "game"
         );
         if (forwardable.length === 0) return ack?.({ error: "没有可转发的消息" });
 
@@ -803,14 +863,21 @@ app.prepare().then(() => {
     });
 
     socket.on("disconnect", async () => {
-      const remaining = (onlineUsers.get(userId) ?? 1) - 1;
-      if (remaining <= 0) {
-        onlineUsers.delete(userId);
+      let wentOffline = false;
+      try {
+        const remaining = await redis.decr(userConnKey(userId));
+        if (remaining <= 0) {
+          await redis.del(userConnKey(userId));
+          await redis.srem(ONLINE_USERS_KEY, userId);
+          wentOffline = true;
+        }
+      } catch (err) {
+        console.error("[presence] decr failed", err);
+      }
+      if (wentOffline) {
         const lastSeenAt = new Date();
         await prisma.user.update({ where: { id: userId }, data: { lastSeenAt } }).catch(() => {});
-        io.emit("presence:update", { userId, online: false, lastSeenAt: lastSeenAt.toISOString() });
-      } else {
-        onlineUsers.set(userId, remaining);
+        broadcastPresence(userId, { online: false, lastSeenAt: lastSeenAt.toISOString() });
       }
     });
   });

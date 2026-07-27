@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Paperclip, Mic, Square, SendHorizontal, Smile, X } from "lucide-react";
+import { Paperclip, Mic, Square, SendHorizontal, Smile, X, Gamepad2 } from "lucide-react";
 import type { EmojiClickData } from "emoji-picker-react";
 import { Theme } from "emoji-picker-react";
 import { getSocket } from "@/lib/socket";
@@ -98,6 +98,35 @@ export default function MessageInput({
   const isTypingSent = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordStart = useRef(0);
+  const [startingGame, setStartingGame] = useState(false);
+
+  async function startGame() {
+    if (startingGame) return;
+    setStartingGame(true);
+    try {
+      const res = await fetch("/api/games/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId, gameType: "draw-guess" }),
+      });
+      const data = (await res.json().catch(() => null)) as { gameId?: string } | null;
+      if (!res.ok || !data?.gameId) {
+        toast.error("发起游戏失败");
+        return;
+      }
+      const ticketRes = await fetch(`/api/games/session/${data.gameId}/ticket`, { method: "POST" });
+      const ticketData = (await ticketRes.json().catch(() => null)) as { url?: string } | null;
+      if (!ticketRes.ok || !ticketData?.url) {
+        toast.error("获取游戏链接失败");
+        return;
+      }
+      window.open(ticketData.url, "_blank", "noopener");
+    } catch {
+      toast.error("发起游戏失败");
+    } finally {
+      setStartingGame(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -394,6 +423,13 @@ export default function MessageInput({
             disabled={uploading}
             onClick={toggleRecording}
             className={recording ? "p-1.5 text-red-500 animate-pulse hover:bg-transparent hover:text-red-500 dark:hover:bg-transparent" : "p-1.5"}
+          />
+          <IconButton
+            icon={<Gamepad2 />}
+            title="你画我猜"
+            disabled={uploading || recording || startingGame}
+            onClick={() => void startGame()}
+            className="p-1.5"
           />
           <textarea
             ref={textareaRef}

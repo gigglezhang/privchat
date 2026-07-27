@@ -4,10 +4,12 @@
 #  - 不用 pull_policy（v1 不支持；且镜像已 docker load 到本地，v1/v2 默认缺镜像才拉，不会联网）
 #  - 不用 depends_on.condition: service_completed_successfully（v1.26 不支持，1.28+/v2 才有）
 #  - 不用 ${VAR:-default} 插值（改由 env_file 提供，老版本解析更稳）
-# 前置：已在本机 `docker load` 载入 postgres.tar / minio.tar / mc.tar / app.tar
+# 前置：已在本机 `docker load` 载入 postgres.tar / minio.tar / mc.tar / redis.tar / nginx.tar / app.tar
 # 用法（任选其一，脚本会自动判断）：
-#   docker compose -f docker-compose.intranet.yml up -d    # v2
-#   docker-compose -f docker-compose.intranet.yml up -d    # v1
+#   docker compose -f docker-compose.intranet.yml up -d               # v2
+#   docker-compose -f docker-compose.intranet.yml up -d               # v1
+# 动态扩缩容（app 为无状态节点，2 -> 4 -> 10+ 均可）：
+#   docker compose -f docker-compose.intranet.yml up -d --scale app=4
 version: "2.4"
 
 services:
@@ -30,6 +32,17 @@ services:
       test: ["CMD-SHELL", "pg_isready -U snap -d snapchat"]
       interval: 5s
       timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # 纯内存即可：Socket.io adapter 总线 + presence 缓存，无需持久化
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
       retries: 10
 
   minio:
@@ -59,18 +72,31 @@ services:
       "
     restart: "no"
 
+  # 数据库迁移一次性任务：只跑一份，app 各副本启动时会等待迁移完成（见 docker-entrypoint.sh）
+  migrate:
+    image: snapchat-app:latest
+    security_opt:
+      - seccomp:unconfined
+    entrypoint: ["sh", "-c", "node_modules/.bin/prisma migrate deploy"]
+    environment:
+      DATABASE_URL: postgresql://snap:snap@postgres:5432/snapchat
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   app:
     image: snapchat-app:latest
     restart: unless-stopped
     # 同 postgres：老 Docker 引擎 seccomp 可能拦截 node(alpine) 的新系统调用
     security_opt:
       - seccomp:unconfined
-    # 覆盖镜像入口：直接调 node_modules/.bin，避免镜像内 pnpm/corepack 运行时联网查 npm registry（离线会超时）
-    entrypoint: ["sh", "-c", "node_modules/.bin/prisma migrate deploy && exec env NODE_ENV=production node_modules/.bin/tsx server/index.ts"]
-    ports:
-      - "3000:3000"
+    # 注意：app 不能映射固定宿主机端口（否则 --scale 多副本端口冲突），对外统一走 nginx:8000
+    expose:
+      - "3000"
     environment:
       DATABASE_URL: postgresql://snap:snap@postgres:5432/snapchat
+      REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000
       S3_REGION: us-east-1
       S3_BUCKET: attachments
@@ -82,6 +108,41 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_started
+
+  # 小游戏子应用（你画我猜等）：单副本部署；GAME_* 密钥由 .env 提供，须与 app 一致
+  games:
+    image: snapchat-games:latest
+    restart: unless-stopped
+    security_opt:
+      - seccomp:unconfined
+    expose:
+      - "3100"
+    environment:
+      PORT: 3100
+      REDIS_URL: redis://redis:6379
+      MAIN_API_URL: http://app:3000
+    env_file:
+      - .env
+    depends_on:
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_started
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+      - games
 
 volumes:
   pgdata:

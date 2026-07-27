@@ -13,6 +13,7 @@ import Lightbox from "@/components/Lightbox";
 import MessageActionSheet from "@/components/MessageActionSheet";
 import MessageContextMenu from "@/components/MessageContextMenu";
 import MergedMessagesDialog from "@/components/MergedMessagesDialog";
+import GameCard from "@/components/GameCard";
 import { Textarea } from "@/components/ui/Input";
 
 function formatSize(bytes: number) {
@@ -114,6 +115,10 @@ function MessageContent({ message: m, isOwn }: { message: MessageDTO; isOwn: boo
 
   if (m.type === "merged") {
     return <MergedCard content={m.content} />;
+  }
+
+  if (m.type === "game") {
+    return <GameCard content={m.content} />;
   }
 
   return (

@@ -7,7 +7,8 @@ description: 新增/修改 Socket.io 实时功能的标准流程：server/index.
 
 ## 架构
 - `server/index.ts`：Next.js + Socket.io 同端口（path `/api/socket`）。握手时用 `next-auth/jwt` 的 `decode` 校验 `authjs.session-token` cookie，`socket.data.userId` 即用户身份。
-- 连接后：join `user:{userId}` 房间 + 所有 `conv:{conversationId}` 房间；维护内存 `onlineUsers: Map<userId, socketCount>`（同用户多标签页计数），首次连接广播 `presence:update`，并向该 socket 回发 `presence:list`。
+- **多节点**：Socket.io 挂 `@socket.io/redis-adapter`（`createAdapter(pub, sub)`，客户端见 `lib/redis.ts`），所有 `io.to(room).emit()` / `socketsJoin()` 跨节点生效；REST 路由里的 `getIo()` 不受影响。内网部署经 nginx :8000 轮询分发，客户端固定 `transports: ["websocket"]` 免粘性会话。
+- 连接后：join `user:{userId}` 房间 + 所有 `conv:{conversationId}` 房间；presence 存 Redis（`user_conn:{userId}` 计数 + `online_users` 集合），首次连接/末次断开经 200ms 节流广播 `presence:update`，回发 `presence:list`；每 30s 由抢锁节点 `io.fetchSockets()` 全集群对账，兜底节点崩溃导致的计数泄漏。
 
 ## 事件命名约定
 `domain:action`：`message:new`、`message:send`、`message:recall`、`message:recalled`、`typing`、`read`、`read:update`、`presence:update`、`presence:list`。

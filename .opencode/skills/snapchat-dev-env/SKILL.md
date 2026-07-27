@@ -6,26 +6,28 @@ description: 启动/排障本项目的开发环境：docker compose 起 PostgreS
 # SnapChat 开发环境
 
 ## 技术栈
-Next.js 16 (App Router) + TypeScript + Tailwind 4 + Prisma 6 + PostgreSQL 16 + Socket.io 4（自定义 server）+ Auth.js v5 (next-auth@beta) + MinIO (S3) + Tauri 2。
+Next.js 16 (App Router) + TypeScript + Tailwind 4 + Prisma 6 + PostgreSQL 16 + Socket.io 4（自定义 server，Redis adapter 多节点）+ Redis 7（adapter 总线 + presence）+ Auth.js v5 (next-auth@beta) + MinIO (S3) + Tauri 2。
 
 ## 启动步骤（顺序执行）
 ```bash
-docker compose up -d        # PostgreSQL :5432 + MinIO :9000 (console :9001)
+docker compose up -d        # PostgreSQL :5432 + Redis :6379 + MinIO :9000 (console :9001)
 pnpm dev                    # tsx watch server/index.ts，Next.js + Socket.io 同在 :3000
 ```
 首次或 schema 变更后：`pnpm prisma migrate dev`。
+注意：`pnpm dev` 依赖本机 :6379 的 Redis（presence/adapter），compose 没起会连不上。
 
 ## 容器化（生产 / 开发两套）
 项目自身已容器化，二选一，**不要与裸机 `pnpm dev` 同时跑**（都占 :3000）。
 
-**生产全栈**（多阶段镜像，entrypoint 自动 `prisma migrate deploy`）：
+**生产全栈**（多阶段镜像；迁移由独立 migrate 一次性容器跑，app 等待其完成）：
 ```bash
-docker compose up -d --build   # 起 app + postgres + minio + minio-init
+docker compose up -d --build   # 起 app + migrate + postgres + redis + minio + minio-init
 docker compose logs -f app     # 看启动日志，等 "Ready on http://localhost:3000"
 ```
 - 镜像 `Dockerfile`：deps → builder(`prisma generate` + `next build`) → prod-deps(`prisma generate` + prune) → runner(非 root + healthcheck)。
-- 入口 `docker-entrypoint.sh`：`pnpm exec prisma migrate deploy` → `pnpm exec tsx server/index.ts`。
+- 入口 `docker-entrypoint.sh`：轮询 `_prisma_migrations` 等迁移完成 → `tsx server/index.ts`（不再自己跑 migrate，避免多副本并发迁移）。
 - env：`S3_ENDPOINT=http://minio:9000`（容器内 SDK），`S3_PUBLIC_ENDPOINT=http://localhost:9000`（浏览器预签名 URL，从宿主机访问）。改部署域名时同步改后者。
+- 内网部署走 `docker-compose.intranet.yml`：nginx :8000 入口 + `--scale app=N` 多副本，详见 DEPLOY.md。
 
 **开发全栈**（源码挂载 + tsx watch 热更新）：
 ```bash
@@ -51,8 +53,8 @@ pnpm tsc --noEmit && pnpm lint && pnpm build
 - `server/index.ts` — 自定义服务器：Next.js handler + Socket.io（path `/api/socket`），JWT cookie 握手鉴权
 - `auth.ts` — Auth.js 配置（Credentials provider，JWT session）
 - `prisma/schema.prisma` — 数据模型
-- `.env` — DATABASE_URL / AUTH_SECRET / S3_* / NEXT_PUBLIC_APP_URL
-- `docker-compose.yml` — PG + MinIO + minio-init（自动建 bucket `attachments` 并开放匿名下载）
+- `.env` — DATABASE_URL / AUTH_SECRET / S3_* / NEXT_PUBLIC_APP_URL（REDIS_URL 可选，默认 redis://localhost:6379）
+- `docker-compose.yml` — PG + Redis + MinIO + minio-init（自动建 bucket `attachments` 并开放匿名下载）
 
 ## 国内镜像（本机已配置）
 - pnpm registry: `https://registry.npmmirror.com`
@@ -64,7 +66,7 @@ pnpm tsc --noEmit && pnpm lint && pnpm build
 2. **Prisma 必须用 v6**：Prisma 7 不再支持 schema 里的 `url`，本项目已锁定 `prisma@6 @prisma/client@6`，不要升级。
 3. **tsx watch 重启**：修改 `server/index.ts` 会重启服务器，进行中的 socket 连接会断，测试需重跑。
 4. **Docker 首次拉镜像超时**：配置好 registry-mirrors 后要完全退出并重启 Docker Desktop。
-5. **端口占用**：3000（web/socket）、5432（PG）、9000/9001（MinIO）。
+5. **端口占用**：3000（web/socket）、5432（PG）、6379（Redis）、9000/9001（MinIO）。
 6. **`concurrently` 依赖未使用**，是历史遗留，可忽略。
 
 ## Tauri 桌面端

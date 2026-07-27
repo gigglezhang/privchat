@@ -7,7 +7,7 @@ let socket: Socket | null = null;
 
 export function getSocket(): Socket {
   if (!socket) {
-    socket = io({ path: "/api/socket" });
+    socket = io({ path: "/api/socket", transports: ["websocket"] });
   }
   return socket;
 }
