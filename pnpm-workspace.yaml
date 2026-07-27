@@ -1,9 +1,13 @@
-allowBuilds:
-  '@prisma/client': true
-  '@prisma/engines': true
-  esbuild: true
-  prisma: true
-  sharp: true
-ignoredBuiltDependencies:
+# pnpm 10+ 默认阻止依赖的 postinstall 构建脚本，需在此显式放行/忽略
+# 说明：
+#  - onlyBuiltDependencies：允许运行构建脚本的依赖（prisma 要下载引擎、esbuild/sharp 要装原生二进制）
+#  - ignoredBuiltDependencies：明确跳过（unrs-resolver 走 prebuilt 绑定，无需本地构建）
+# 不要把同一个包同时放进两个列表（之前 sharp 同时在 allow/ignore 导致配置冲突、esbuild 被误判忽略）
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - esbuild
+  - prisma
   - sharp
+ignoredBuiltDependencies:
   - unrs-resolver
