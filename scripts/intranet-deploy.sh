@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 内网 Linux amd64 机器上执行。兼容 docker-compose v1(如 1.26.x) 与 docker compose v2。
 # 本脚本与以下文件须放在同一目录（默认结构）：
-#   ./postgres.tar ./minio.tar ./mc.tar ./redis.tar ./nginx.tar ./app.tar ./games.tar ./images.sha256
+#   ./images.zip（或 images.tar.gz；内含 7 个镜像 tar + images.sha256，脚本会自动解压）
 #   ./docker-compose.intranet.yml  ./nginx.conf  ./.env.intranet.example
 #   ./scripts/intranet-deploy.sh
 # 用法：bash scripts/intranet-deploy.sh
@@ -29,6 +29,29 @@ else
 fi
 COMPOSE_VER="$("${COMPOSE[@]}" version 2>/dev/null | head -1 || true)"
 echo "使用 compose：${COMPOSE[*]}（$COMPOSE_VER）"
+
+# 散 tar 不齐且存在压缩包时，先解压（zip 用 unzip/python3，tar.gz 用 tar）
+NEED_EXTRACT=0
+for f in "${TARS[@]}" "$SHA"; do
+  [ -f "$f" ] || NEED_EXTRACT=1
+done
+if [ "$NEED_EXTRACT" = "1" ]; then
+  if [ -f images.zip ]; then
+    echo "==> 解压镜像包 images.zip"
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -o images.zip
+    elif command -v python3 >/dev/null 2>&1; then
+      python3 -m zipfile -e images.zip .
+    else
+      echo "解压 images.zip 需要 unzip 或 python3，请先安装其中之一"; exit 1
+    fi
+  elif [ -f images.tar.gz ]; then
+    echo "==> 解压镜像包 images.tar.gz"
+    tar -xzf images.tar.gz
+  else
+    echo "缺少镜像文件：既无完整 tar，也无 images.zip/images.tar.gz（在 $DEPLOY_DIR）"; exit 1
+  fi
+fi
 
 for f in "${TARS[@]}" "$SHA" "$COMPOSE_FILE" "nginx.conf" ".env.intranet.example"; do
   [ -f "$f" ] || { echo "缺少文件：$f（在 $DEPLOY_DIR）"; exit 1; }

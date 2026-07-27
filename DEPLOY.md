@@ -41,23 +41,16 @@ cd ~/snapchat
 ./scripts/build-offline-images.sh
 ```
 
-脚本会：拉 5 个基础镜像 → `docker build` app + games → 逐个 `docker save` 导出 7 个 tar（不合并、不压缩）→ 生成 sha256。
-产物：`postgres.tar`、`minio.tar`、`mc.tar`、`redis.tar`、`nginx.tar`、`app.tar`、`games.tar` + `images.sha256`。
+脚本会：拉 5 个基础镜像 → `docker build` app + games → 逐个 `docker save` 导出 7 个 tar → 生成 sha256 → 打成一个压缩包（有 `zip` 用 `images.zip`，否则退为 `images.tar.gz`）。
+产物：单个压缩包 `images.zip`（或 `images.tar.gz`），内含 7 个镜像 tar + `images.sha256`。
 
 ## 2. 传到内网机
 
-把以下 12 个文件拷到内网机同一目录（如 `/opt/snapchat/`），保持结构：
+把以下 5 个文件拷到内网机同一目录（如 `/opt/snapchat/`），保持结构：
 
 ```
 /opt/snapchat/
-├── postgres.tar
-├── minio.tar
-├── mc.tar
-├── redis.tar
-├── nginx.tar
-├── app.tar
-├── games.tar
-├── images.sha256
+├── images.zip           # 或 images.tar.gz，部署脚本会自动解压
 ├── docker-compose.intranet.yml
 ├── nginx.conf
 ├── .env.intranet.example
@@ -79,7 +72,7 @@ cd ~/snapchat
 bash scripts/intranet-deploy.sh
 ```
 
-脚本会：自动判断 compose 命令（`docker compose` v2 优先，退而 `docker-compose` v1）→ 校验 sha256 → `docker load` → `compose up -d` → 打印状态与日志 → HTTP 冒烟。
+脚本会：自动判断 compose 命令（`docker compose` v2 优先，退而 `docker-compose` v1）→ 解压镜像包（zip 用 unzip/python3，tar.gz 用 tar）→ 校验 sha256 → `docker load` → `compose up -d` → 打印状态与日志 → HTTP 冒烟。
 
 > 兼容性：`docker-compose.intranet.yml` 用 `version: "2.4"` + `env_file`，**同时兼容 docker-compose v1（如 1.26.x）和 docker compose v2**，无需在内网机升级 compose。
 
@@ -126,6 +119,6 @@ docker compose -f docker-compose.intranet.yml up -d --scale app=4
 |---|---|
 | `docker-compose.intranet.yml` | 内网部署编排（`version: "2.4"` + `env_file`，兼容 compose v1/v2；app 无状态可多副本 `--scale`，redis/nginx/migrate 配套） |
 | `nginx.conf` | 多节点负载均衡：WebSocket Upgrade + Docker DNS 动态解析（扩容免 reload） |
-| `scripts/build-offline-images.sh` | 构建机：pull+build+save+sha256 |
-| `scripts/intranet-deploy.sh` | 内网机：自动识别 compose(v1/v2)+校验+load+up+冒烟 |
+| `scripts/build-offline-images.sh` | 构建机：pull+build+save+sha256+打成单个压缩包（zip/tar.gz） |
+| `scripts/intranet-deploy.sh` | 内网机：自动识别 compose(v1/v2)+解压+校验+load+up+冒烟 |
 | `.env.intranet.example` | 内网环境变量模板 |
