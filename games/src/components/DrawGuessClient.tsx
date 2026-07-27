@@ -5,8 +5,9 @@ import { Loader2 } from "lucide-react";
 import { createSocket } from "@/lib/socket";
 import type { ClientState, GuessEvent, RoundSummaryEvent, Stroke } from "@/lib/protocol";
 import type { Socket } from "socket.io-client";
+import { sound } from "@/lib/sound";
 import Lobby from "@/components/Lobby";
-import GameView from "@/components/GameView";
+import GameView, { type ReactionItem } from "@/components/GameView";
 import FinishedView from "@/components/FinishedView";
 
 type RoundPrivate = { n: number; choices?: string[]; word?: string };
@@ -15,21 +16,30 @@ export type ChatItem =
   | { type: "guess"; g: GuessEvent }
   | { type: "summary"; s: RoundSummaryEvent };
 
+let reactionSeq = 0;
+
 export default function DrawGuessClient({ ticket }: { ticket: string }) {
   const [error, setError] = useState<string | null>(null);
   const [me, setMe] = useState<{ userId: string; name: string } | null>(null);
   const [state, setState] = useState<ClientState | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [lastRoundStrokes, setLastRoundStrokes] = useState<Stroke[]>([]);
   const [chat, setChat] = useState<ChatItem[]>([]);
+  const [reactions, setReactions] = useState<ReactionItem[]>([]);
   const [roundPrivate, setRoundPrivate] = useState<RoundPrivate | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const stateRef = useRef<ClientState | null>(null);
+  const strokesRef = useRef<Stroke[]>([]);
   stateRef.current = state;
+  strokesRef.current = strokes;
 
   useEffect(() => {
     let disposed = false;
     let socket: Socket | null = null;
     let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+    const unlock = () => sound.unlock();
+    window.addEventListener("pointerdown", unlock, { once: true });
 
     (async () => {
       try {
@@ -65,9 +75,12 @@ export default function DrawGuessClient({ ticket }: { ticket: string }) {
 
         socket.on("game:state", (s: ClientState) => {
           setState((prev) => {
+            if (prev?.round?.phase !== "roundEnd" && s.round?.phase === "roundEnd") sound.reveal();
+            if (prev?.status !== "finished" && s.status === "finished") sound.fanfare();
             if (prev?.round?.n !== s.round?.n) {
               setStrokes([]);
               setRoundPrivate(null);
+              if (s.round?.phase !== "roundEnd") setLastRoundStrokes([]);
             }
             return s;
           });
@@ -75,12 +88,23 @@ export default function DrawGuessClient({ ticket }: { ticket: string }) {
         socket.on("game:stroke", ({ stroke }: { stroke: Stroke }) => {
           setStrokes((prev) => [...prev, stroke]);
         });
-        socket.on("game:strokes-clear", () => setStrokes([]));
+        socket.on("game:strokes-clear", () => {
+          setLastRoundStrokes(strokesRef.current);
+          setStrokes([]);
+        });
         socket.on("game:guess", (g: GuessEvent) => {
+          if (g.correct) sound.ding();
           setChat((prev) => [...prev.slice(-99), { type: "guess", g }]);
         });
         socket.on("game:round-summary", (s: RoundSummaryEvent) => {
           setChat((prev) => [...prev.slice(-99), { type: "summary", s }]);
+        });
+        socket.on("game:react", (r: { uid: string; name: string; emoji: string }) => {
+          sound.pop();
+          const id = ++reactionSeq;
+          const item: ReactionItem = { id, emoji: r.emoji, name: r.name, x: 15 + Math.random() * 70 };
+          setReactions((prev) => [...prev.slice(-19), item]);
+          setTimeout(() => setReactions((prev) => prev.filter((it) => it.id !== id)), 2100);
         });
         socket.on("game:round-private", (rp: RoundPrivate) => setRoundPrivate(rp));
         socket.on("connect_error", () => setError("连接失败，请刷新重试"));
@@ -95,6 +119,7 @@ export default function DrawGuessClient({ ticket }: { ticket: string }) {
 
     return () => {
       disposed = true;
+      window.removeEventListener("pointerdown", unlock);
       if (pingTimer) clearInterval(pingTimer);
       socket?.disconnect();
       socketRef.current = null;
@@ -137,6 +162,8 @@ export default function DrawGuessClient({ ticket }: { ticket: string }) {
       onLocalStroke={(stroke) => setStrokes((prev) => [...prev, stroke])}
       chat={chat}
       roundPrivate={roundPrivate}
+      reactions={reactions}
+      lastRoundStrokes={lastRoundStrokes}
     />
   );
 }

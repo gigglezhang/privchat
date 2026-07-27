@@ -1,12 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { Check, SendHorizontal } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Check, SendHorizontal, SmilePlus } from "lucide-react";
+import { Theme, type EmojiClickData } from "emoji-picker-react";
 import type { ClientState } from "@/lib/protocol";
 import type { Socket } from "socket.io-client";
 import type { RefObject } from "react";
 import type { ChatItem } from "@/components/DrawGuessClient";
 import { cn } from "@/lib/cn";
+
+const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
+
+const QUICK_EMOJIS = ["👍", "😂", "🤔", "😮", "👏"];
 
 export default function GuessPanel({
   state,
@@ -21,6 +27,7 @@ export default function GuessPanel({
 }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const round = state.round;
   const isDrawer = round?.drawerId === me.userId;
@@ -43,7 +50,7 @@ export default function GuessPanel({
   return (
     <aside className="flex w-full shrink-0 flex-col border-t border-zinc-800 bg-zinc-950 md:h-full md:w-80 md:border-l md:border-t-0">
       <p className="shrink-0 border-b border-zinc-800 px-3 py-1.5 text-center text-[11px] text-zinc-500">
-        计分：猜中 = 10 + 剩余秒数 · 画者每人猜中 +10
+        计分：猜中 = 10 + 剩余秒数 · 首个猜中 +5 · 画者每人猜中 +10
       </p>
       <div className="flex max-h-40 min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 md:max-h-none">
         <div className="flex flex-col gap-1">
@@ -124,7 +131,48 @@ export default function GuessPanel({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-zinc-800 p-3">
+      <div className="relative shrink-0 border-t border-zinc-800 p-3">
+        <div className="mb-2 flex items-center justify-center gap-1">
+          {QUICK_EMOJIS.map((e) => (
+            <button
+              key={e}
+              onClick={() => socket.current?.emit("game:react", { emoji: e })}
+              className="rounded-lg px-1.5 py-1 text-lg transition-transform hover:scale-125 hover:bg-zinc-800"
+              title="发个表情"
+            >
+              {e}
+            </button>
+          ))}
+          <button
+            onClick={() => setPickerOpen((v) => !v)}
+            className={cn(
+              "rounded-lg p-1.5 transition-colors",
+              pickerOpen ? "bg-zinc-800 text-white" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
+            )}
+            title="更多表情"
+          >
+            <SmilePlus className="h-5 w-5" />
+          </button>
+        </div>
+        {pickerOpen && (
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setPickerOpen(false)} />
+            <div className="absolute bottom-full right-2 z-30 mb-1 animate-zoom-in">
+              <EmojiPicker
+                theme={Theme.DARK}
+                lazyLoadEmojis
+                width={320}
+                height={380}
+                searchPlaceHolder="搜索表情"
+                previewConfig={{ showPreview: false }}
+                onEmojiClick={(d: EmojiClickData) => {
+                  socket.current?.emit("game:react", { emoji: d.emoji });
+                  setPickerOpen(false);
+                }}
+              />
+            </div>
+          </>
+        )}
         {isDrawer ? (
           <p className="py-2 text-center text-sm text-zinc-500">你在画画，等大家来猜</p>
         ) : alreadyGuessed && round?.phase === "drawing" ? (

@@ -99,15 +99,22 @@ export default function MessageInput({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordStart = useRef(0);
   const [startingGame, setStartingGame] = useState(false);
+  const [showGames, setShowGames] = useState(false);
+  const gamesWrapRef = useRef<HTMLDivElement>(null);
 
-  async function startGame() {
+  const GAME_LIST = [
+    { type: "draw-guess", name: "你画我猜", desc: "轮流作画，抢答猜词", icon: <Gamepad2 /> },
+  ];
+
+  async function startGame(gameType: string) {
     if (startingGame) return;
+    setShowGames(false);
     setStartingGame(true);
     try {
       const res = await fetch("/api/games/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId, gameType: "draw-guess" }),
+        body: JSON.stringify({ conversationId, gameType }),
       });
       const data = (await res.json().catch(() => null)) as { gameId?: string } | null;
       if (!res.ok || !data?.gameId) {
@@ -161,6 +168,17 @@ export default function MessageInput({
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [showEmoji]);
+
+  useEffect(() => {
+    if (!showGames) return;
+    function onDown(e: MouseEvent) {
+      if (gamesWrapRef.current && !gamesWrapRef.current.contains(e.target as Node)) {
+        setShowGames(false);
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [showGames]);
 
   function insertEmoji(data: EmojiClickData) {
     const el = textareaRef.current;
@@ -424,13 +442,43 @@ export default function MessageInput({
             onClick={toggleRecording}
             className={recording ? "p-1.5 text-red-500 animate-pulse hover:bg-transparent hover:text-red-500 dark:hover:bg-transparent" : "p-1.5"}
           />
-          <IconButton
-            icon={<Gamepad2 />}
-            title="你画我猜"
-            disabled={uploading || recording || startingGame}
-            onClick={() => void startGame()}
-            className="p-1.5"
-          />
+          <div ref={gamesWrapRef} className="relative">
+            {showGames && (
+              <div className="absolute bottom-full left-0 z-20 mb-2 w-56 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg animate-zoom-in dark:border-zinc-700 dark:bg-zinc-800">
+                <p className="border-b border-zinc-100 px-3 py-2 text-xs text-zinc-400 dark:border-zinc-700 dark:text-zinc-500">
+                  选择游戏
+                </p>
+                {GAME_LIST.map((g) => (
+                  <button
+                    key={g.type}
+                    disabled={startingGame}
+                    onClick={() => void startGame(g.type)}
+                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-700/60"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-r from-brand-from to-brand-to text-white [&>svg]:h-5 [&>svg]:w-5">
+                      {g.icon}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-zinc-800 dark:text-zinc-100">
+                        {g.name}
+                      </span>
+                      <span className="block truncate text-xs text-zinc-400 dark:text-zinc-500">
+                        {g.desc}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <IconButton
+              icon={<Gamepad2 />}
+              title="发起游戏"
+              active={showGames}
+              disabled={uploading || recording || startingGame}
+              onClick={() => setShowGames((v) => !v)}
+              className="p-1.5"
+            />
+          </div>
           <textarea
             ref={textareaRef}
             value={value}

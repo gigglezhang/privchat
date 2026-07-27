@@ -23,6 +23,7 @@ export async function POST(req: Request) {
     totalRounds: 0,
     round: null,
     words: [],
+    stats: {},
     reportedPlaying: false,
   });
 

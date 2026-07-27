@@ -71,7 +71,8 @@ export default function Lobby({
         <div className="mb-6 rounded-xl border border-zinc-800 bg-zinc-800/40 p-3 text-xs leading-relaxed text-zinc-400">
           <p className="mb-1 font-medium text-zinc-300">计分规则</p>
           <p>· 猜中得分 = 10 + 剩余秒数（越快猜中分越高，最高 100 分）</p>
-          <p>· 每有一人猜中你的画，画者 +10 分</p>
+          <p>· 每轮首个猜中的额外 +5 分；每有一人猜中，画者 +10 分</p>
+          <p>· 画太久会逐步揭示「类别」和「特征」提示</p>
           <p>· 每人画 1 轮，总分最高者获胜；中途加入为观战</p>
         </div>
 

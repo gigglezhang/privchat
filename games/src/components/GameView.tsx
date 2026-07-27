@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Lightbulb, Volume2, VolumeX } from "lucide-react";
 import type { ClientState, Stroke } from "@/lib/protocol";
 import type { Socket } from "socket.io-client";
 import type { RefObject } from "react";
 import type { ChatItem } from "@/components/DrawGuessClient";
+import { sound } from "@/lib/sound";
 import DrawCanvas from "@/components/DrawCanvas";
 import GuessPanel from "@/components/GuessPanel";
+import ReplayCanvas from "@/components/ReplayCanvas";
 
 type RoundPrivate = { n: number; choices?: string[]; word?: string };
+
+export type ReactionItem = { id: number; emoji: string; name: string; x: number };
 
 function useCountdown(target: number | null | undefined): number {
   const [remain, setRemain] = useState(0);
@@ -33,6 +38,8 @@ export default function GameView({
   onLocalStroke,
   chat,
   roundPrivate,
+  reactions,
+  lastRoundStrokes,
 }: {
   state: ClientState;
   me: { userId: string; name: string };
@@ -41,6 +48,8 @@ export default function GameView({
   onLocalStroke: (stroke: Stroke) => void;
   chat: ChatItem[];
   roundPrivate: RoundPrivate | null;
+  reactions: ReactionItem[];
+  lastRoundStrokes: Stroke[];
 }) {
   const round = state.round;
   const isDrawer = round?.drawerId === me.userId;
@@ -49,6 +58,13 @@ export default function GameView({
   const drawRemain = useCountdown(phase === "drawing" ? round?.endsAt : null);
   const pickRemain = useCountdown(phase === "picking" ? round?.pickEndsAt : null);
   const nextRemain = useCountdown(phase === "roundEnd" ? round?.nextRoundAt : null);
+
+  const [muted, setMuted] = useState(false);
+  useEffect(() => setMuted(sound.isMuted()), []);
+
+  useEffect(() => {
+    if (phase === "drawing" && drawRemain > 0 && drawRemain <= 10) sound.tick();
+  }, [phase, drawRemain]);
 
   const drawer = state.players.find((p) => p.userId === round?.drawerId);
 
@@ -61,7 +77,14 @@ export default function GameView({
     socket.current?.emit("game:pick-word", { word }, () => {});
   }
 
+  function toggleMute() {
+    const v = !muted;
+    setMuted(v);
+    sound.setMuted(v);
+  }
+
   const canDraw = !!isDrawer && phase === "drawing";
+  const hints = phase === "drawing" ? (round?.hints ?? []) : [];
 
   return (
     <main className="flex h-screen flex-col overflow-hidden">
@@ -97,12 +120,48 @@ export default function GameView({
             </>
           )}
           {phase === "roundEnd" && <span className="text-zinc-400">回合结束</span>}
+          <button
+            onClick={toggleMute}
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-white"
+            title={muted ? "开启音效" : "静音"}
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
         </div>
       </header>
+
+      {hints.length > 0 && (
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-zinc-800 bg-zinc-950/80 px-3 py-1.5">
+          {hints.map((h) => (
+            <span
+              key={h}
+              className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs text-amber-300 animate-fade-in-up"
+            >
+              <Lightbulb className="h-3 w-3" />
+              {h}
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <section className="relative min-h-0 flex-1 p-3">
           <DrawCanvas strokes={strokes} canDraw={canDraw} onStroke={sendStroke} />
+
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            {reactions.map((r) => (
+              <div
+                key={r.id}
+                className="absolute bottom-24 flex flex-col items-center animate-float-up"
+                style={{ left: `${r.x}%` }}
+              >
+                <span className="text-3xl drop-shadow">{r.emoji}</span>
+                <span className="mt-0.5 rounded-full bg-zinc-950/70 px-1.5 text-[10px] text-zinc-300">
+                  {r.name}
+                </span>
+              </div>
+            ))}
+          </div>
 
           {phase === "picking" && isDrawer && roundPrivate?.choices && (
             <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-zinc-950/80 backdrop-blur-sm">
@@ -134,12 +193,16 @@ export default function GameView({
 
           {phase === "roundEnd" && (
             <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-zinc-950/80 backdrop-blur-sm">
-              <div className="flex flex-col items-center gap-2 animate-zoom-in">
-                <p className="text-sm text-zinc-400">答案是</p>
-                <p className="text-3xl font-bold text-fuchsia-300">
-                  {round?.revealWord ?? "（跳过）"}
+              <div className="flex h-full w-full max-w-lg flex-col items-center gap-2 p-4 animate-zoom-in">
+                <p className="shrink-0 text-sm text-zinc-400">
+                  答案是 <span className="text-xl font-bold text-fuchsia-300">{round?.revealWord ?? "（跳过）"}</span>
                 </p>
-                <p className="mt-2 text-xs text-zinc-500">
+                {lastRoundStrokes.length > 0 && (
+                  <div className="min-h-0 w-full flex-1">
+                    <ReplayCanvas strokes={lastRoundStrokes} />
+                  </div>
+                )}
+                <p className="shrink-0 text-xs text-zinc-500">
                   {nextRemain > 0 ? `${nextRemain} 秒后进入下一轮` : "即将进入下一轮"}
                 </p>
               </div>

@@ -118,6 +118,21 @@ app.prepare().then(() => {
       }
     });
 
+    let lastReactAt = 0;
+    socket.on("game:react", (payload) => {
+      try {
+        const emoji = payload?.emoji;
+        if (typeof emoji !== "string") return;
+        const codepoints = [...emoji];
+        if (codepoints.length < 1 || codepoints.length > 8) return;
+        if (/[\u0000-\u001f\s]/.test(emoji)) return;
+        const now = Date.now();
+        if (now - lastReactAt < 800) return;
+        lastReactAt = now;
+        io.to(gameRoom(gameId)).emit("game:react", { uid: player.uid, name: player.name, emoji });
+      } catch {}
+    });
+
     socket.on("game:ping", async () => {
       try {
         await handlePing(io, gameId);

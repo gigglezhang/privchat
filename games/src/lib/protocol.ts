@@ -1,3 +1,5 @@
+import type { WordMeta } from "./words";
+
 export type Player = {
   userId: string;
   name: string;
@@ -18,7 +20,7 @@ export type RoundPhase = "picking" | "drawing" | "roundEnd";
 export type Round = {
   n: number;
   drawerId: string;
-  choices: string[];
+  choices: WordMeta[];
   word: string | null;
   phase: RoundPhase;
   pickEndsAt: number;
@@ -26,7 +28,17 @@ export type Round = {
   nextRoundAt: number;
   guessed: string[];
   gainedMap: Record<string, number>;
+  hintsShown: number;
 };
+
+export type PlayerStats = {
+  drawGain: number;
+  guesses: number;
+  fastestMs: number | null;
+  zeroRounds: number;
+};
+
+export type GameTitle = { key: string; label: string; userId: string; name: string };
 
 export type GameState = {
   gameId: string;
@@ -37,6 +49,8 @@ export type GameState = {
   totalRounds: number;
   round: Round | null;
   words: string[];
+  stats: Record<string, PlayerStats>;
+  titles?: GameTitle[];
   reportedPlaying: boolean;
   updatedAt: number;
 };
@@ -52,6 +66,7 @@ export type ClientRound = {
   guessed: string[];
   wordLen: number;
   revealWord: string | null;
+  hints: string[];
 };
 
 export type ClientState = {
@@ -62,6 +77,7 @@ export type ClientState = {
   players: Player[];
   round: ClientRound | null;
   words: string[];
+  titles?: GameTitle[];
 };
 
 export type GuessEvent = {
@@ -83,6 +99,12 @@ export type RoundSummaryEvent = {
 
 export function sanitize(state: GameState): ClientState {
   const r = state.round;
+  const meta = r?.word ? (r.choices.find((c) => c.w === r.word) ?? null) : null;
+  const hints: string[] = [];
+  if (r?.phase === "drawing" && meta) {
+    if (r.hintsShown >= 1) hints.push(`是一种「${meta.cat}」`);
+    if (r.hintsShown >= 2) hints.push(meta.hint);
+  }
   return {
     gameId: state.gameId,
     conversationId: state.conversationId,
@@ -90,6 +112,7 @@ export function sanitize(state: GameState): ClientState {
     status: state.status,
     players: state.players,
     words: state.words,
+    titles: state.titles,
     round: r
       ? {
           n: r.n,
@@ -102,6 +125,7 @@ export function sanitize(state: GameState): ClientState {
           guessed: r.guessed,
           wordLen: r.word ? Array.from(r.word).length : 0,
           revealWord: r.phase === "roundEnd" || state.status === "finished" ? r.word : null,
+          hints,
         }
       : null,
   };

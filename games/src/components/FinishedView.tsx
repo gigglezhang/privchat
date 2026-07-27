@@ -4,6 +4,12 @@ import { Trophy } from "lucide-react";
 import type { ClientState } from "@/lib/protocol";
 import { cn } from "@/lib/cn";
 
+const TITLE_STYLE: Record<string, string> = {
+  painter: "bg-fuchsia-500/10 text-fuchsia-300",
+  brain: "bg-sky-500/10 text-sky-300",
+  abstract: "bg-amber-500/10 text-amber-300",
+};
+
 export default function FinishedView({
   state,
   me,
@@ -13,6 +19,7 @@ export default function FinishedView({
 }) {
   const sorted = [...state.players].sort((a, b) => b.score - a.score);
   const myRank = sorted.findIndex((p) => p.userId === me.userId);
+  const titles = state.titles ?? [];
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
@@ -22,6 +29,23 @@ export default function FinishedView({
           <h1 className="text-2xl font-bold">游戏结束</h1>
           {myRank === 0 && <p className="mt-1 text-sm text-amber-400">你是冠军！</p>}
         </div>
+
+        {titles.length > 0 && (
+          <div className="mb-5 flex flex-wrap items-center justify-center gap-2">
+            {titles.map((t) => (
+              <span
+                key={t.key}
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs font-medium animate-fade-in-up",
+                  TITLE_STYLE[t.key] ?? "bg-zinc-800 text-zinc-300"
+                )}
+              >
+                {t.label} · {t.name}
+                {t.userId === me.userId && "（你）"}
+              </span>
+            ))}
+          </div>
+        )}
 
         <ul className="mb-5 flex flex-col gap-2">
           {sorted.map((p, i) => (

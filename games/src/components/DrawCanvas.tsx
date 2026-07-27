@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Eraser, Pen, Trash2 } from "lucide-react";
 import type { Stroke, StrokePoint } from "@/lib/protocol";
+import { drawStroke } from "@/lib/canvas-draw";
 import { cn } from "@/lib/cn";
 
 const COLORS = ["#111827", "#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899"];
@@ -12,31 +13,6 @@ const SIZES = [
   { label: "粗", v: 0.03 },
 ];
 const ERASER_SIZE = 0.04;
-
-function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, w: number, h: number) {
-  if (stroke.t === "clear") {
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, w, h);
-    return;
-  }
-  const pts = stroke.p;
-  if (pts.length === 0) return;
-  ctx.strokeStyle = stroke.c;
-  ctx.fillStyle = stroke.c;
-  ctx.lineWidth = Math.max(1, stroke.s * w);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  if (pts.length === 1) {
-    ctx.beginPath();
-    ctx.arc(pts[0][0] * w, pts[0][1] * h, Math.max(0.5, (stroke.s * w) / 2), 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0] * w, pts[0][1] * h);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] * w, pts[i][1] * h);
-  ctx.stroke();
-}
 
 export default function DrawCanvas({
   strokes,
@@ -53,6 +29,7 @@ export default function DrawCanvas({
   const drawing = useRef(false);
   const pending = useRef<StrokePoint[]>([]);
   const flushTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [sizeTick, setSizeTick] = useState(0);
 
   const [color, setColor] = useState(COLORS[0]);
   const [size, setSize] = useState(SIZES[1].v);
@@ -85,6 +62,7 @@ export default function DrawCanvas({
     canvas.style.width = `${rect.width}px`;
     canvas.style.height = `${rect.height}px`;
     redrawAll();
+    setSizeTick((t) => t + 1);
   }, [redrawAll]);
 
   useEffect(() => {
@@ -110,7 +88,7 @@ export default function DrawCanvas({
       drawStroke(ctx, strokes[i], w, h);
     }
     drawnCount.current = strokes.length;
-  }, [strokes, redrawAll]);
+  }, [strokes, redrawAll, sizeTick]);
 
   const flush = useCallback(() => {
     if (pending.current.length === 0) return;

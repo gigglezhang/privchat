@@ -64,6 +64,26 @@ export async function POST(req: Request) {
     }),
   ]);
 
+  const closedMembers = await prisma.conversationMember.findMany({
+    where: { conversationId, closedAt: { lte: message.createdAt } },
+    select: { userId: true, foldedAt: true, pinnedAt: true },
+  });
+  if (closedMembers.length > 0) {
+    await prisma.conversationMember.updateMany({
+      where: { conversationId, closedAt: { lte: message.createdAt } },
+      data: { closedAt: null },
+    });
+    const io = getIo();
+    for (const m of closedMembers) {
+      io?.to(`user:${m.userId}`).emit("conv:state", {
+        conversationId,
+        closedAt: null,
+        foldedAt: m.foldedAt,
+        pinnedAt: m.pinnedAt,
+      });
+    }
+  }
+
   getIo()?.to(`conv:${conversationId}`).emit("message:new", message);
   return NextResponse.json({ gameId: message.id }, { status: 201 });
 }
