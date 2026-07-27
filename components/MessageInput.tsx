@@ -11,6 +11,7 @@ import Avatar from "@/components/Avatar";
 import { toast } from "@/components/Toast";
 import IconButton from "@/components/ui/IconButton";
 import { useIsDark } from "@/lib/useIsDark";
+import { getDraft, setDraft } from "@/lib/uiCache";
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
@@ -84,7 +85,7 @@ export default function MessageInput({
   onCancelReply: () => void;
   onSend: (payload: { type: string; content: string; attachments?: AttachmentDTO[]; mentionIds?: string[] }) => void;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(() => getDraft(conversationId));
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -157,6 +158,10 @@ export default function MessageInput({
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    setDraft(conversationId, value);
+  }, [conversationId, value]);
 
   useEffect(() => {
     if (!showEmoji) return;

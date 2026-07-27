@@ -21,7 +21,7 @@ export function invalidateProfileCache(userId?: string) {
   else cache.clear();
 }
 
-async function fetchProfile(userId: string): Promise<UserProfileWithRelation | null> {
+export async function fetchProfile(userId: string): Promise<UserProfileWithRelation | null> {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.ts < TTL) return hit.data;
   const res = await fetch(`/api/users/${userId}`);

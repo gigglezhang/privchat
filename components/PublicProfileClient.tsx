@@ -12,10 +12,21 @@ import { displayName } from "@/lib/types";
 import { toast } from "@/components/Toast";
 import Button from "@/components/ui/Button";
 import { formatLastSeen } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const GENDER_LABEL: Record<string, string> = { male: "男", female: "女", secret: "保密" };
 
-export default function PublicProfileClient({ userId }: { userId: string }) {
+export default function PublicProfileClient({
+  userId,
+  embedded,
+  onOpenChat,
+  onClose,
+}: {
+  userId: string;
+  embedded?: boolean;
+  onOpenChat?: (userId: string) => void;
+  onClose?: () => void;
+}) {
   const router = useRouter();
   const [user, setUser] = useState<UserProfileWithRelation | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -76,6 +87,10 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
   }
 
   async function openChat() {
+    if (onOpenChat) {
+      onOpenChat(userId);
+      return;
+    }
     setBusy(true);
     const res = await fetch("/api/conversations", {
       method: "POST",
@@ -117,7 +132,10 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
 
   if (notFound) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-zinc-100 dark:bg-zinc-950">
+      <div className={cn(
+        "flex flex-col items-center justify-center gap-4 bg-zinc-100 dark:bg-zinc-950",
+        embedded ? "h-full" : "min-h-dvh"
+      )}>
         <p className="text-zinc-500 dark:text-zinc-400">用户不存在</p>
         <Link href="/" className="text-sm text-blue-600 hover:underline dark:text-blue-400">
           返回首页
@@ -128,7 +146,10 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
 
   if (!user) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-zinc-100 dark:bg-zinc-950">
+      <div className={cn(
+        "flex items-center justify-center bg-zinc-100 dark:bg-zinc-950",
+        embedded ? "h-full" : "min-h-dvh"
+      )}>
         <Loader2 className="h-6 w-6 animate-spin text-zinc-400" />
       </div>
     );
@@ -137,16 +158,33 @@ export default function PublicProfileClient({ userId }: { userId: string }) {
   const isOnline = online.has(user.id);
 
   return (
-    <div className="min-h-dvh bg-zinc-100 dark:bg-zinc-950">
+    <div className={cn("bg-zinc-100 dark:bg-zinc-950", embedded ? "h-full overflow-y-auto" : "min-h-dvh")}>
       <div className="mx-auto max-w-xl px-4 py-6">
         <header className="mb-4 flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">用户资料</h1>
+          {embedded ? (
+            <>
+              <h1 className="flex-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">用户资料</h1>
+              {onClose && (
+                <button
+                  onClick={onClose}
+                  title="关闭"
+                  className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => router.back()}
+                className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">用户资料</h1>
+            </>
+          )}
         </header>
 
         <section className="mb-4 flex flex-col items-center gap-3 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">

@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { signOut } from "next-auth/react";
-import { MessageSquarePlus, UserPlus, LogOut, Moon, Sun, MessagesSquare, Users, Search, Star } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { MessageSquarePlus, MessagesSquare, Users, Search, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
 import { useDarkMode } from "@/lib/useDarkMode";
 import { ensureNotifyPermission, notifyMessage, playNotifySound } from "@/lib/notify";
@@ -13,12 +12,16 @@ import ChatWindow from "@/components/ChatWindow";
 import NewChatDialog from "@/components/NewChatDialog";
 import FriendRequestsDialog from "@/components/FriendRequestsDialog";
 import FriendList from "@/components/FriendList";
+import PublicProfileClient from "@/components/PublicProfileClient";
 import FavoritesDialog from "@/components/FavoritesDialog";
 import GlobalSearchDialog from "@/components/GlobalSearchDialog";
+import UserMenu from "@/components/UserMenu";
+import ChangePasswordDialog from "@/components/ChangePasswordDialog";
 import Avatar from "@/components/Avatar";
 import IconButton from "@/components/ui/IconButton";
 import { toast } from "@/components/Toast";
 import { cn } from "@/lib/utils";
+import { loadChatState, saveChatState } from "@/lib/uiCache";
 
 type ConversationStatePayload = {
   conversationId: string;
@@ -28,6 +31,8 @@ type ConversationStatePayload = {
 };
 
 export default function ChatApp({ me }: { me: UserLite }) {
+  const router = useRouter();
+  const restoredRef = useRef(false);
   const [meInfo, setMeInfo] = useState<UserLite>(me);
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [convsLoaded, setConvsLoaded] = useState(false);
@@ -40,6 +45,10 @@ export default function ChatApp({ me }: { me: UserLite }) {
   const [searchSeed, setSearchSeed] = useState<{ convId: string; keyword: string; n: number } | null>(null);
   const [requestCount, setRequestCount] = useState(0);
   const [tab, setTab] = useState<"chats" | "friends">("chats");
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [viewingFriend, setViewingFriend] = useState<UserLite | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const { dark, toggle } = useDarkMode();
 
   const refresh = useCallback(async () => {
@@ -78,10 +87,22 @@ export default function ChatApp({ me }: { me: UserLite }) {
       if (c) {
         setActiveId(c);
         window.history.replaceState(null, "", "/");
+      } else {
+        const saved = loadChatState(me.id);
+        if (saved) {
+          setTab(saved.tab);
+          if (saved.activeId) setActiveId(saved.activeId);
+        }
       }
+      restoredRef.current = true;
     }, 0);
     return () => clearTimeout(t);
-  }, [refresh, refreshRequests]);
+  }, [refresh, refreshRequests, me.id]);
+
+  useEffect(() => {
+    if (!restoredRef.current) return;
+    saveChatState(me.id, { activeId, tab });
+  }, [activeId, tab, me.id]);
 
   useEffect(() => {
     const ask = () => {
@@ -93,12 +114,25 @@ export default function ChatApp({ me }: { me: UserLite }) {
   }, []);
 
   useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        setCollapsed(localStorage.getItem("sidebar-collapsed") === "1");
+      } catch {}
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
     const total = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
     document.title = total > 0 ? `(${total > 99 ? "99+" : total}) SnapChat` : "SnapChat";
   }, [conversations]);
 
   useSocketEvent("friend:request:new", () => {
     void refreshRequests();
+  });
+
+  useSocketEvent("friend:removed", ({ userId }: { userId: string }) => {
+    setViewingFriend((prev) => (prev?.id === userId ? null : prev));
   });
 
   useSocketEvent("conv:added", () => {
@@ -189,6 +223,8 @@ export default function ChatApp({ me }: { me: UserLite }) {
   });
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
+  const viewing = tab === "friends" ? viewingFriend : null;
+  const totalUnread = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
 
   function handleSelect(id: string) {
     setActiveId(id);
@@ -241,8 +277,24 @@ export default function ChatApp({ me }: { me: UserLite }) {
     }
     const { id } = await res.json();
     await refresh();
+    setViewingFriend(null);
     setTab("chats");
     setActiveId(id);
+  }
+
+  function handleShowProfile(f: UserLite) {
+    if (window.innerWidth < 768) {
+      router.push(`/users/${f.id}`);
+      return;
+    }
+    setViewingFriend(f);
+  }
+
+  function toggleCollapsed(v: boolean) {
+    setCollapsed(v);
+    try {
+      localStorage.setItem("sidebar-collapsed", v ? "1" : "0");
+    } catch {}
   }
 
   function handleSearchOpenConversation(conversationId: string, keyword?: string) {
@@ -262,29 +314,31 @@ export default function ChatApp({ me }: { me: UserLite }) {
       <aside
         className={cn(
           "w-full flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:w-80 md:shrink-0",
-          active ? "hidden md:flex" : "flex"
+          active || viewing ? "hidden md:flex" : "flex",
+          collapsed && "md:hidden"
         )}
       >
         <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
-          <Link
-            href="/profile"
-            title="个人资料"
+          <button
+            title="账号菜单"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenuPos({ x: r.left, y: r.bottom + 4 });
+            }}
             className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-0.5 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             <Avatar name={meInfo.name} avatarUrl={meInfo.avatarUrl} size="sm" />
             <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">{meInfo.name}</span>
-          </Link>
+          </button>
           <div className="flex shrink-0 items-center gap-1">
-            <IconButton icon={<Search />} title="全局搜索" onClick={() => setShowGlobalSearch(true)} />
-            <IconButton icon={<Star />} title="我的收藏" onClick={() => setShowFavorites(true)} />
-            <IconButton icon={<UserPlus />} title="好友请求" badge={requestCount} onClick={() => setShowFriendRequests(true)} />
-            <IconButton icon={<MessageSquarePlus />} title="新聊天" onClick={() => setShowNewChat(true)} />
             <IconButton
-              icon={dark ? <Sun /> : <Moon />}
-              title={dark ? "切换到浅色模式" : "切换到深色模式"}
-              onClick={toggle}
+              icon={<PanelLeftClose />}
+              title="收起侧栏"
+              className="hidden md:block"
+              onClick={() => toggleCollapsed(true)}
             />
-            <IconButton icon={<LogOut />} title="退出登录" danger onClick={() => signOut({ callbackUrl: "/login" })} />
+            <IconButton icon={<Search />} title="全局搜索" onClick={() => setShowGlobalSearch(true)} />
+            <IconButton icon={<MessageSquarePlus />} title="新聊天" onClick={() => setShowNewChat(true)} />
           </div>
         </header>
         <div className="flex border-b border-zinc-200 dark:border-zinc-800">
@@ -311,6 +365,11 @@ export default function ChatApp({ me }: { me: UserLite }) {
           >
             <Users className="h-4 w-4" />
             好友
+            {requestCount > 0 && (
+              <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-xs text-white min-w-5 text-center leading-none">
+                {requestCount > 99 ? "99+" : requestCount}
+              </span>
+            )}
           </button>
         </div>
         {tab === "chats" ? (
@@ -326,12 +385,59 @@ export default function ChatApp({ me }: { me: UserLite }) {
             onTogglePin={handleTogglePin}
           />
         ) : (
-          <FriendList online={online} onOpenChat={handleOpenChat} />
+          <FriendList
+            online={online}
+            onOpenChat={handleOpenChat}
+            requestCount={requestCount}
+            onOpenRequests={() => setShowFriendRequests(true)}
+            onShowProfile={handleShowProfile}
+            onFriendRemoved={(id) => setViewingFriend((prev) => (prev?.id === id ? null : prev))}
+          />
         )}
       </aside>
 
-      <main className={cn("flex-1 min-w-0 flex-col", active ? "flex" : "hidden md:flex")}>
-        {active ? (
+      {collapsed && (
+        <div className="hidden md:flex md:w-14 md:shrink-0 flex-col items-center gap-1 border-r border-zinc-200 bg-white py-3 dark:border-zinc-800 dark:bg-zinc-900">
+          <IconButton icon={<PanelLeftOpen />} title="展开侧栏" onClick={() => toggleCollapsed(false)} />
+          <div className="my-1 h-px w-8 bg-zinc-200 dark:bg-zinc-800" />
+          <IconButton
+            icon={<MessagesSquare />}
+            title="聊天"
+            active={tab === "chats"}
+            badge={totalUnread}
+            onClick={() => {
+              setTab("chats");
+              toggleCollapsed(false);
+            }}
+          />
+          <IconButton
+            icon={<Users />}
+            title="好友"
+            active={tab === "friends"}
+            badge={requestCount}
+            onClick={() => {
+              setTab("friends");
+              toggleCollapsed(false);
+            }}
+          />
+          <div className="my-1 h-px w-8 bg-zinc-200 dark:bg-zinc-800" />
+          <IconButton icon={<Search />} title="全局搜索" onClick={() => setShowGlobalSearch(true)} />
+          <IconButton icon={<MessageSquarePlus />} title="新聊天" onClick={() => setShowNewChat(true)} />
+        </div>
+      )}
+
+      <main className={cn("flex-1 min-w-0 flex-col", active || viewing ? "flex" : "hidden md:flex")}>
+        {viewing ? (
+          <div className="flex-1 min-h-0">
+            <PublicProfileClient
+              key={viewing.id}
+              userId={viewing.id}
+              embedded
+              onOpenChat={(userId) => void handleOpenChat(userId)}
+              onClose={() => setViewingFriend(null)}
+            />
+          </div>
+        ) : active ? (
           <ChatWindow
             key={active.id + (searchSeed?.convId === active.id ? `-${searchSeed.n}` : "")}
             conversation={active}
@@ -374,6 +480,18 @@ export default function ChatApp({ me }: { me: UserLite }) {
           onOpenFriend={handleSearchOpenFriend}
         />
       )}
+      {menuPos && (
+        <UserMenu
+          x={menuPos.x}
+          y={menuPos.y}
+          dark={dark}
+          onToggleDark={toggle}
+          onOpenFavorites={() => setShowFavorites(true)}
+          onOpenChangePassword={() => setShowChangePassword(true)}
+          onClose={() => setMenuPos(null)}
+        />
+      )}
+      {showChangePassword && <ChangePasswordDialog onClose={() => setShowChangePassword(false)} />}
     </div>
   );
 }

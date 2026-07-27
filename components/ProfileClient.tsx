@@ -34,12 +34,6 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const [oldPassword, setOldPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [pwdSaving, setPwdSaving] = useState(false);
-  const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
   async function onPickAvatar(file: File) {
     if (!file.type.startsWith("image/")) {
       toast.error("请选择图片文件");
@@ -101,30 +95,6 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
     setSaveMsg({ ok: true, text: "已保存" });
     invalidateProfileCache(initial.id);
     await update();
-  }
-
-  async function onChangePassword() {
-    setPwdMsg(null);
-    if (newPassword !== confirmPassword) {
-      setPwdMsg({ ok: false, text: "两次输入的新密码不一致" });
-      return;
-    }
-    setPwdSaving(true);
-    const res = await fetch("/api/me/password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ oldPassword, newPassword }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    setPwdSaving(false);
-    if (!res.ok) {
-      setPwdMsg({ ok: false, text: data.error ?? "修改失败" });
-      return;
-    }
-    setPwdMsg({ ok: true, text: "密码已修改" });
-    setOldPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
   }
 
   return (
@@ -241,50 +211,6 @@ export default function ProfileClient({ initial }: { initial: UserProfile }) {
                 <span className={cn("flex items-center gap-1 text-sm", saveMsg.ok ? "text-green-600" : "text-red-500")}>
                   {saveMsg.ok && <Check className="h-4 w-4" />}
                   {saveMsg.text}
-                </span>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-          <h2 className="mb-4 text-sm font-medium text-zinc-900 dark:text-zinc-100">账号安全</h2>
-          <div className="flex flex-col gap-4">
-            <label className="block">
-              <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">当前密码</span>
-              <Input
-                type="password"
-                value={oldPassword}
-                autoComplete="current-password"
-                onChange={(e) => setOldPassword(e.target.value)}
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">新密码（至少 6 位）</span>
-              <Input
-                type="password"
-                value={newPassword}
-                autoComplete="new-password"
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">确认新密码</span>
-              <Input
-                type="password"
-                value={confirmPassword}
-                autoComplete="new-password"
-                onChange={(e) => setConfirmPassword(e.target.value)}
-              />
-            </label>
-            <div className="flex items-center gap-3">
-              <Button onClick={() => void onChangePassword()} disabled={pwdSaving || !oldPassword || !newPassword || !confirmPassword}>
-                {pwdSaving ? "修改中…" : "修改密码"}
-              </Button>
-              {pwdMsg && (
-                <span className={cn("flex items-center gap-1 text-sm", pwdMsg.ok ? "text-green-600" : "text-red-500")}>
-                  {pwdMsg.ok && <Check className="h-4 w-4" />}
-                  {pwdMsg.text}
                 </span>
               )}
             </div>
