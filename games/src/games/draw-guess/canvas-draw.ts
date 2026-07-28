@@ -1,4 +1,4 @@
-import type { Stroke } from "@/lib/protocol";
+import type { Stroke } from "@/games/draw-guess/protocol";
 
 export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, w: number, h: number) {
   if (stroke.t === "clear") {

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Stroke } from "@/lib/protocol";
-import { drawStroke } from "@/lib/canvas-draw";
+import type { Stroke } from "@/games/draw-guess/protocol";
+import { drawStroke } from "@/games/draw-guess/canvas-draw";
 
 export default function ReplayCanvas({
   strokes,

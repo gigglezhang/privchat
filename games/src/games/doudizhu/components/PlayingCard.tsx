@@ -1,7 +1,7 @@
 "use client";
 
-import type { Card } from "@/lib/doudizhu/cards";
-import { isRed, rankLabel, suitLabel } from "@/lib/doudizhu/card-view";
+import type { Card } from "@/games/doudizhu/cards";
+import { isRed, rankLabel, suitLabel } from "@/games/doudizhu/card-view";
 import { cn } from "@/lib/cn";
 
 export default function PlayingCard({

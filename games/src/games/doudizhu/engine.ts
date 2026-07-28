@@ -5,7 +5,8 @@ import type { BidAction, DdzState, SettleInfo } from "./protocol";
 import { playerAtSeat, sanitize, seatedPlayers, seatOf } from "./protocol";
 import { deleteDdzState, loadDdzState, saveDdzState, withDdzLock } from "./store";
 import { claimRelief, fetchBalances, settleBeans } from "./beans";
-import { reportToMain } from "../main-api";
+import { reportToMain } from "@/lib/main-api";
+import { userRoom } from "@/lib/rooms";
 
 const BID_MS = 15_000;
 const PLAY_MS = 30_000;
@@ -15,7 +16,6 @@ export const MIN_SEAT_BALANCE = 100;
 const MAX_MULTIPLIER = 64;
 
 export const ddzRoom = (id: string) => `ddz:${id}`;
-export const userRoom = (uid: string) => `user:${uid}`;
 
 export class HandlerError extends Error {}
 

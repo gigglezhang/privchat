@@ -7,9 +7,16 @@ import {
   saveState,
   deleteState,
   clearStrokes,
-  withGameLock,
 } from "./store";
-import { reportToMain, buildScoresReport } from "./main-api";
+import { withGameLock } from "../../lib/lock";
+import { userRoom } from "../../lib/rooms";
+import { reportToMain } from "../../lib/main-api";
+
+function buildScoresReport(state: GameState) {
+  return [...state.players]
+    .sort((a, b) => b.score - a.score)
+    .map((p) => ({ userId: p.userId, name: p.name, avatarUrl: p.avatarUrl, score: p.score }));
+}
 
 const PICK_MS = 20_000;
 const DRAW_MS = 90_000;
@@ -17,7 +24,6 @@ const ROUND_END_MS = 5_000;
 const TICK_TOLERANCE = 2_000;
 
 export const gameRoom = (id: string) => `game:${id}`;
-export const userRoom = (uid: string) => `user:${uid}`;
 
 export function broadcastState(io: Server, state: GameState) {
   io.to(gameRoom(state.gameId)).emit("game:state", sanitize(state));

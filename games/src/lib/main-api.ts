@@ -1,5 +1,3 @@
-import type { GameState } from "./protocol";
-
 const MAIN_API_URL = () => (process.env.MAIN_API_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
 type ReportPayload = {
@@ -32,10 +30,4 @@ export async function reportToMain(payload: ReportPayload): Promise<void> {
       console.error("[main-api] report error", err);
     }
   }
-}
-
-export function buildScoresReport(state: GameState) {
-  return [...state.players]
-    .sort((a, b) => b.score - a.score)
-    .map((p) => ({ userId: p.userId, name: p.name, avatarUrl: p.avatarUrl, score: p.score }));
 }

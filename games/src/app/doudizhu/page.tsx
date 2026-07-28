@@ -1,4 +1,4 @@
-import DoudizhuClient from "@/components/doudizhu/DoudizhuClient";
+import DoudizhuClient from "@/games/doudizhu/components/DoudizhuClient";
 
 export default async function DoudizhuPage({
   searchParams,

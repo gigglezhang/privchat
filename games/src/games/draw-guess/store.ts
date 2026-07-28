@@ -1,4 +1,4 @@
-import { redis } from "./redis";
+import { redis } from "../../lib/redis";
 import type { GameState, Stroke } from "./protocol";
 
 const stateKey = (gameId: string) => `game:${gameId}`;
@@ -58,21 +58,6 @@ export async function loadStrokes(gameId: string): Promise<Stroke[]> {
 
 export async function clearStrokes(gameId: string): Promise<void> {
   await redis.del(strokesKey(gameId));
-}
-
-const queues = new Map<string, Promise<void>>();
-
-export function withGameLock<T>(gameId: string, fn: () => Promise<T>): Promise<T> {
-  const prev = queues.get(gameId) ?? Promise.resolve();
-  const run = prev.then(fn, fn);
-  queues.set(
-    gameId,
-    run.then(
-      () => undefined,
-      () => undefined
-    )
-  );
-  return run;
 }
 
 export function isValidStroke(raw: unknown): raw is Stroke {

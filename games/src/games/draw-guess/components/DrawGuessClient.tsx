@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { createSocket } from "@/lib/socket";
-import type { ClientState, GuessEvent, RoundSummaryEvent, Stroke } from "@/lib/protocol";
+import type { ClientState, GuessEvent, RoundSummaryEvent, Stroke } from "@/games/draw-guess/protocol";
 import type { Socket } from "socket.io-client";
 import { sound } from "@/lib/sound";
-import Lobby from "@/components/Lobby";
-import GameView, { type ReactionItem } from "@/components/GameView";
-import FinishedView from "@/components/FinishedView";
+import Lobby from "@/games/draw-guess/components/Lobby";
+import GameView, { type ReactionItem } from "@/games/draw-guess/components/GameView";
+import FinishedView from "@/games/draw-guess/components/FinishedView";
 
 type RoundPrivate = { n: number; choices?: string[]; word?: string };
 

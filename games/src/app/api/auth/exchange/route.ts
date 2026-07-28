@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyGameToken, issueGameSession } from "@/lib/ticket";
-import { createState } from "@/lib/store";
-import { createDdzState } from "@/lib/doudizhu/store";
+import { createState } from "@/games/draw-guess/store";
+import { createDdzState } from "@/games/doudizhu/store";
 
 const schema = z.object({ ticket: z.string().min(10) });
 

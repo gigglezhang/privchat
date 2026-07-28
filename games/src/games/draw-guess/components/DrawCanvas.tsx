@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Eraser, Pen, Trash2 } from "lucide-react";
-import type { Stroke, StrokePoint } from "@/lib/protocol";
-import { drawStroke } from "@/lib/canvas-draw";
+import type { Stroke, StrokePoint } from "@/games/draw-guess/protocol";
+import { drawStroke } from "@/games/draw-guess/canvas-draw";
 import { cn } from "@/lib/cn";
 
 const COLORS = ["#111827", "#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899"];

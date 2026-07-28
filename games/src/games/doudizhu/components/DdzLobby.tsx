@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { RefObject } from "react";
 import { Crown, Loader2, Play, Spade, Users, Coins, HeartHandshake } from "lucide-react";
 import type { Socket } from "socket.io-client";
-import type { ClientState } from "@/lib/doudizhu/protocol";
+import type { ClientState } from "@/games/doudizhu/protocol";
 import { cn } from "@/lib/cn";
 
 export default function DdzLobby({

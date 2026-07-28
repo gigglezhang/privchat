@@ -5,9 +5,9 @@ import { Server } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { createRedisConnection } from "./src/lib/redis";
 import { verifyGameToken, type GameTicketPayload } from "./src/lib/ticket";
+import { userRoom } from "./src/lib/rooms";
 import {
   gameRoom,
-  userRoom,
   handleJoin,
   handleStart,
   handlePickWord,
@@ -15,9 +15,9 @@ import {
   handleDisconnect,
   handlePing,
   HandlerError,
-} from "./src/lib/engine";
-import { loadState, loadStrokes, appendStroke, isValidStroke } from "./src/lib/store";
-import { sanitize } from "./src/lib/protocol";
+} from "./src/games/draw-guess/engine";
+import { loadState, loadStrokes, appendStroke, isValidStroke } from "./src/games/draw-guess/store";
+import { sanitize } from "./src/games/draw-guess/protocol";
 import {
   ddzRoom,
   handleJoin as ddzJoin,
@@ -33,9 +33,9 @@ import {
   handleDisconnect as ddzDisconnect,
   handlePing as ddzPing,
   HandlerError as DdzHandlerError,
-} from "./src/lib/doudizhu/engine";
-import { loadDdzState } from "./src/lib/doudizhu/store";
-import { sanitize as ddzSanitize } from "./src/lib/doudizhu/protocol";
+} from "./src/games/doudizhu/engine";
+import { loadDdzState } from "./src/games/doudizhu/store";
+import { sanitize as ddzSanitize } from "./src/games/doudizhu/protocol";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = parseInt(process.env.PORT ?? "3100", 10);

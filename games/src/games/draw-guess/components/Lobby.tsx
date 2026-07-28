@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Crown, Loader2, Play, Users } from "lucide-react";
-import type { ClientState } from "@/lib/protocol";
+import type { ClientState } from "@/games/draw-guess/protocol";
 import type { Socket } from "socket.io-client";
 import type { RefObject } from "react";
 

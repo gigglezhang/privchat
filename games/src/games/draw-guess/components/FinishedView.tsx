@@ -1,7 +1,7 @@
 "use client";
 
 import { Trophy } from "lucide-react";
-import type { ClientState } from "@/lib/protocol";
+import type { ClientState } from "@/games/draw-guess/protocol";
 import { cn } from "@/lib/cn";
 
 const TITLE_STYLE: Record<string, string> = {

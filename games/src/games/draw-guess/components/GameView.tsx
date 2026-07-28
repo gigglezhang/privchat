@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { Lightbulb, Volume2, VolumeX } from "lucide-react";
-import type { ClientState, Stroke } from "@/lib/protocol";
+import type { ClientState, Stroke } from "@/games/draw-guess/protocol";
 import type { Socket } from "socket.io-client";
 import type { RefObject } from "react";
-import type { ChatItem } from "@/components/DrawGuessClient";
+import type { ChatItem } from "@/games/draw-guess/components/DrawGuessClient";
 import { sound } from "@/lib/sound";
-import DrawCanvas from "@/components/DrawCanvas";
-import GuessPanel from "@/components/GuessPanel";
-import ReplayCanvas from "@/components/ReplayCanvas";
+import DrawCanvas from "@/games/draw-guess/components/DrawCanvas";
+import GuessPanel from "@/games/draw-guess/components/GuessPanel";
+import ReplayCanvas from "@/games/draw-guess/components/ReplayCanvas";
 import { renderEmojis } from "@/lib/emoji";
 
 type RoundPrivate = { n: number; choices?: string[]; word?: string };

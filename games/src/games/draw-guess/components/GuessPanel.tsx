@@ -4,10 +4,10 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import { Check, SendHorizontal, SmilePlus } from "lucide-react";
 import { Theme, type EmojiClickData } from "emoji-picker-react";
-import type { ClientState } from "@/lib/protocol";
+import type { ClientState } from "@/games/draw-guess/protocol";
 import type { Socket } from "socket.io-client";
 import type { RefObject } from "react";
-import type { ChatItem } from "@/components/DrawGuessClient";
+import type { ChatItem } from "@/games/draw-guess/components/DrawGuessClient";
 import { cn } from "@/lib/cn";
 import { renderEmojis, emojiUrl } from "@/lib/emoji";
 

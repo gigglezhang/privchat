@@ -1,4 +1,4 @@
-import DrawGuessClient from "@/components/DrawGuessClient";
+import DrawGuessClient from "@/games/draw-guess/components/DrawGuessClient";
 
 export default async function DrawGuessPage({
   searchParams,

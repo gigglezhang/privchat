@@ -1,7 +1,7 @@
 "use client";
 
 import { Coins, Crown, Spade } from "lucide-react";
-import type { ClientState } from "@/lib/doudizhu/protocol";
+import type { ClientState } from "@/games/doudizhu/protocol";
 import { cn } from "@/lib/cn";
 
 export default function DdzFinished({

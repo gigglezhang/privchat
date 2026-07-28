@@ -1,5 +1,5 @@
-import { redis } from "../redis";
-import { withGameLock } from "../store";
+import { redis } from "@/lib/redis";
+import { withGameLock } from "@/lib/lock";
 import type { DdzState } from "./protocol";
 
 const stateKey = (gameId: string) => `ddz:${gameId}`;
