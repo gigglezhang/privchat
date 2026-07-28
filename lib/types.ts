@@ -73,15 +73,25 @@ export type GamePlayerScore = {
   score: number;
 };
 
+export type GameType = "draw-guess" | "doudizhu";
+
+export const GAME_TYPE_NAMES: Record<GameType, string> = {
+  "draw-guess": "你画我猜",
+  doudizhu: "斗地主",
+};
+
 export type GameCardContent = {
   gameId: string;
-  gameType: "draw-guess";
+  gameType: GameType;
   status: "waiting" | "playing" | "finished" | "cancelled";
   starterId: string;
   starterName: string;
   answer?: string;
   scores?: GamePlayerScore[];
   rounds?: number;
+  multiplier?: number;
+  landlordId?: string;
+  landlordName?: string;
   updatedAt: string;
 };
 

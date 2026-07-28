@@ -40,10 +40,12 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     cid: msg.conversationId,
     gameId,
     sid: card.starterId,
+    gameType: card.gameType,
     name: me.name,
     avatarUrl: me.avatarUrl,
   });
 
   const base = (process.env.NEXT_PUBLIC_GAMES_URL ?? "/games").replace(/\/$/, "");
-  return NextResponse.json({ url: `${base}/draw-guess?ticket=${encodeURIComponent(ticket)}` });
+  const path = card.gameType === "doudizhu" ? "/doudizhu" : "/draw-guess";
+  return NextResponse.json({ url: `${base}${path}?ticket=${encodeURIComponent(ticket)}` });
 }

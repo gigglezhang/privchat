@@ -21,6 +21,9 @@ const resultSchema = z.object({
     .max(20)
     .optional(),
   rounds: z.number().int().min(0).optional(),
+  multiplier: z.number().int().min(0).optional(),
+  landlordId: z.string().optional(),
+  landlordName: z.string().max(50).optional(),
 });
 
 function checkSecret(req: Request): boolean {
@@ -37,7 +40,7 @@ export async function POST(req: Request) {
 
   const parsed = resultSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "参数不合法" }, { status: 400 });
-  const { gameId, status, answer, scores, rounds } = parsed.data;
+  const { gameId, status, answer, scores, rounds, multiplier, landlordId, landlordName } = parsed.data;
 
   const msg = await prisma.message.findUnique({ where: { id: gameId } });
   if (!msg || msg.type !== "game") return NextResponse.json({ error: "游戏不存在" }, { status: 404 });
@@ -55,6 +58,9 @@ export async function POST(req: Request) {
     ...(answer !== undefined ? { answer } : {}),
     ...(scores ? { scores } : {}),
     ...(rounds !== undefined ? { rounds } : {}),
+    ...(multiplier !== undefined ? { multiplier } : {}),
+    ...(landlordId !== undefined ? { landlordId } : {}),
+    ...(landlordName !== undefined ? { landlordName } : {}),
   };
 
   const message = await prisma.message.update({

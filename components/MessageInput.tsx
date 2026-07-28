@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Paperclip, Mic, Square, Smile, X, Gamepad2 } from "lucide-react";
+import { Paperclip, Mic, Square, Smile, X, Gamepad2, Spade } from "lucide-react";
 import type { EmojiClickData } from "emoji-picker-react";
 import { Theme } from "emoji-picker-react";
 import { getSocket } from "@/lib/socket";
@@ -116,6 +116,7 @@ export default function MessageInput({
 
   const GAME_LIST = [
     { type: "draw-guess", name: "你画我猜", desc: "轮流作画，抢答猜词", icon: <Gamepad2 /> },
+    { type: "doudizhu", name: "斗地主", desc: "三人抢地主，赢欢乐豆", icon: <Spade /> },
   ];
 
   async function startGame(gameType: string) {

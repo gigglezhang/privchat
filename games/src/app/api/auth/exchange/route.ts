@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyGameToken, issueGameSession } from "@/lib/ticket";
 import { createState } from "@/lib/store";
+import { createDdzState } from "@/lib/doudizhu/store";
 
 const schema = z.object({ ticket: z.string().min(10) });
 
@@ -14,18 +15,50 @@ export async function POST(req: Request) {
   const ticket = verifyGameToken(parsed.data.ticket);
   if (!ticket) return NextResponse.json({ error: "票据无效或已过期" }, { status: 401 });
 
-  await createState({
-    gameId: ticket.gameId,
-    conversationId: ticket.cid,
-    starterId: ticket.sid,
-    status: "lobby",
-    players: [],
-    totalRounds: 0,
-    round: null,
-    words: [],
-    stats: {},
-    reportedPlaying: false,
-  });
+  if (ticket.gameType === "doudizhu") {
+    await createDdzState({
+      gameId: ticket.gameId,
+      conversationId: ticket.cid,
+      starterId: ticket.sid,
+      status: "lobby",
+      players: [],
+      balances: {},
+      reliefRemaining: {},
+      hands: {},
+      bottom: [],
+      landlordSeat: null,
+      multiplier: 1,
+      bombs: 0,
+      playedHands: {},
+      bidSeat: 0,
+      bidActions: {},
+      candidateSeat: null,
+      bidEndsAt: 0,
+      turnSeat: 0,
+      lastHand: null,
+      passCount: 0,
+      turnEndsAt: 0,
+      lastActions: {},
+      trustee: {},
+      redealCount: 0,
+      settle: null,
+      winner: null,
+      reportedPlaying: false,
+    });
+  } else {
+    await createState({
+      gameId: ticket.gameId,
+      conversationId: ticket.cid,
+      starterId: ticket.sid,
+      status: "lobby",
+      players: [],
+      totalRounds: 0,
+      round: null,
+      words: [],
+      stats: {},
+      reportedPlaying: false,
+    });
+  }
 
   const sessionToken = issueGameSession(
     {
@@ -33,6 +66,7 @@ export async function POST(req: Request) {
       cid: ticket.cid,
       gameId: ticket.gameId,
       sid: ticket.sid,
+      gameType: ticket.gameType ?? "draw-guess",
       name: ticket.name,
       avatarUrl: ticket.avatarUrl,
     },

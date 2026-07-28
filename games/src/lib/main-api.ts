@@ -8,6 +8,9 @@ type ReportPayload = {
   answer?: string;
   scores?: { userId: string; name: string; avatarUrl: string | null; score: number }[];
   rounds?: number;
+  multiplier?: number;
+  landlordId?: string;
+  landlordName?: string;
 };
 
 export async function reportToMain(payload: ReportPayload): Promise<void> {

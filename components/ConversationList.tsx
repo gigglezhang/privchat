@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Pin } from "lucide-react";
 import type { ConversationDTO } from "@/lib/types";
+import { GAME_TYPE_NAMES, type GameCardContent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useLongPress } from "@/lib/useLongPress";
 import Avatar from "@/components/Avatar";
@@ -30,7 +31,14 @@ function preview(c: ConversationDTO, meId: string) {
   if (m.type === "audio") return `${prefix}[语音]`;
   if (m.type === "video") return `${prefix}[视频]`;
   if (m.type === "merged") return `${prefix}[聊天记录]`;
-  if (m.type === "game") return `${prefix}[你画我猜]`;
+  if (m.type === "game") {
+    let name = "游戏";
+    try {
+      const card = JSON.parse(m.content) as GameCardContent;
+      name = GAME_TYPE_NAMES[card.gameType] ?? name;
+    } catch {}
+    return `${prefix}[${name}]`;
+  }
   return (
     <>
       {prefix}

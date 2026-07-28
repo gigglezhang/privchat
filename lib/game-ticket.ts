@@ -5,6 +5,7 @@ export type GameTicketPayload = {
   cid: string;
   gameId: string;
   sid: string;
+  gameType: "draw-guess" | "doudizhu";
   name: string;
   avatarUrl: string | null;
   exp: number;

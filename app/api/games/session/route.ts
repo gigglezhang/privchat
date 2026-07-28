@@ -7,7 +7,7 @@ import type { GameCardContent } from "@/lib/types";
 
 const createSchema = z.object({
   conversationId: z.string().min(1),
-  gameType: z.literal("draw-guess"),
+  gameType: z.enum(["draw-guess", "doudizhu"]),
 });
 
 const messageInclude = {
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "参数不合法" }, { status: 400 });
-  const { conversationId } = parsed.data;
+  const { conversationId, gameType } = parsed.data;
 
   const member = await prisma.conversationMember.findUnique({
     where: { conversationId_userId: { conversationId, userId } },
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
 
   const card: GameCardContent = {
     gameId: "pending",
-    gameType: "draw-guess",
+    gameType,
     status: "waiting",
     starterId: userId,
     starterName: me.name,

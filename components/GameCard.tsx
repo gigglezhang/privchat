@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Gamepad2, Loader2, Trophy } from "lucide-react";
+import { Gamepad2, Loader2, Spade, Trophy } from "lucide-react";
 import type { GameCardContent } from "@/lib/types";
+import { GAME_TYPE_NAMES } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function parseCard(content: string): GameCardContent | null {
@@ -20,8 +21,10 @@ export default function GameCard({ content }: { content: string }) {
   const [error, setError] = useState<string | null>(null);
   const card = parseCard(content);
 
-  if (!card) return <span className="text-sm opacity-70">[你画我猜]</span>;
+  if (!card) return <span className="text-sm opacity-70">[游戏]</span>;
 
+  const gameName = GAME_TYPE_NAMES[card.gameType] ?? "游戏";
+  const isDoudizhu = card.gameType === "doudizhu";
   const active = card.status === "waiting" || card.status === "playing";
 
   async function join() {
@@ -49,10 +52,10 @@ export default function GameCard({ content }: { content: string }) {
     <div className="flex w-64 flex-col gap-2 text-left">
       <div className="flex items-center gap-2">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white">
-          <Gamepad2 className="h-5 w-5" />
+          {isDoudizhu ? <Spade className="h-5 w-5" /> : <Gamepad2 className="h-5 w-5" />}
         </span>
         <div className="min-w-0">
-          <div className="text-sm font-medium">你画我猜</div>
+          <div className="text-sm font-medium">{gameName}</div>
           <div className="truncate text-xs opacity-70">{card.starterName} 发起</div>
         </div>
       </div>
@@ -71,7 +74,39 @@ export default function GameCard({ content }: { content: string }) {
       )}
       {card.status === "cancelled" && <div className="text-xs opacity-70">游戏已取消</div>}
 
-      {card.status === "finished" && (
+      {card.status === "finished" && isDoudizhu && (
+        <div className="flex flex-col gap-1.5">
+          <div className="text-xs opacity-70">
+            {card.landlordName ? (
+              <>
+                地主：<span className="font-medium opacity-100">{card.landlordName}</span>
+                {card.multiplier ? <span className="ml-2">倍数 ×{card.multiplier}</span> : null}
+              </>
+            ) : (
+              "本局已结束"
+            )}
+          </div>
+          {card.scores && card.scores.length > 0 && (
+            <div className="flex flex-col gap-1">
+              {card.scores.map((s) => (
+                <div key={s.userId} className="flex items-center gap-1.5 text-xs">
+                  {s.userId === card.landlordId ? (
+                    <Spade className="h-3.5 w-3.5 text-amber-500" />
+                  ) : (
+                    <span className="w-3.5" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                  <span className={cn("font-medium", s.score > 0 ? "text-emerald-600 dark:text-emerald-400" : s.score < 0 ? "text-red-500" : "opacity-60")}>
+                    {s.score > 0 ? `+${s.score}` : s.score} 豆
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {card.status === "finished" && !isDoudizhu && (
         <div className="flex flex-col gap-1.5">
           {card.answer && (
             <div className="text-xs opacity-70">
