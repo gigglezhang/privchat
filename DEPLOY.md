@@ -41,16 +41,24 @@ cd ~/snapchat
 ./scripts/build-offline-images.sh
 ```
 
-脚本会：拉 5 个基础镜像 → `docker build` app + games → 逐个 `docker save` 导出 7 个 tar → 生成 sha256 → 打成一个压缩包（有 `zip` 用 `images.zip`，否则退为 `images.tar.gz`）。
-产物：单个压缩包 `images.zip`（或 `images.tar.gz`），内含 7 个镜像 tar + `images.sha256`。
+脚本会：拉 5 个基础镜像 → `docker build` app + games → 逐个 `docker save` 导出 7 个 tar → 生成 sha256 → 连同部署所需文件（compose/nginx/.env 模板/部署脚本）打成一个压缩包（有 `zip` 用 `images.zip`，否则退为 `images.tar.gz`）。
+产物：单个压缩包 `images.zip`（或 `images.tar.gz`），内含 7 个镜像 tar + `images.sha256` + 部署所需全部文件。
 
 ## 2. 传到内网机
 
-把以下 5 个文件拷到内网机同一目录（如 `/opt/snapchat/`），保持结构：
+只需把压缩包拷到内网机（如 `/opt/snapchat/`），解压后即得完整目录结构：
+
+```bash
+cd /opt/snapchat
+unzip images.zip        # 无 unzip 时：python3 -m zipfile -e images.zip .；tar.gz 则：tar -xzf images.tar.gz
+```
+
+解压后结构：
 
 ```
 /opt/snapchat/
-├── images.zip           # 或 images.tar.gz，部署脚本会自动解压
+├── postgres.tar / minio.tar / mc.tar / redis.tar / nginx.tar / app.tar / games.tar
+├── images.sha256
 ├── docker-compose.intranet.yml
 ├── nginx.conf
 ├── .env.intranet.example

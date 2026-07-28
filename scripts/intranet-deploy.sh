@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 内网 Linux amd64 机器上执行。兼容 docker-compose v1(如 1.26.x) 与 docker compose v2。
-# 本脚本与以下文件须放在同一目录（默认结构）：
-#   ./images.zip（或 images.tar.gz；内含 7 个镜像 tar + images.sha256，脚本会自动解压）
+# 镜像压缩包 images.zip（或 images.tar.gz）已内含本脚本及以下全部文件，
+# 解压后即满足目录结构；若散 tar 不齐脚本会再找压缩包自动解压：
+#   ./postgres.tar ./minio.tar ./mc.tar ./redis.tar ./nginx.tar ./app.tar ./games.tar ./images.sha256
 #   ./docker-compose.intranet.yml  ./nginx.conf  ./.env.intranet.example
 #   ./scripts/intranet-deploy.sh
 # 用法：bash scripts/intranet-deploy.sh
