@@ -11,12 +11,14 @@ description: Prisma 数据模型语义、migration 流程、REST API route 开�
 - **ConversationMember**：`@@unique([conversationId, userId])`；`role` = "owner" | "member"；**`lastReadAt` 是已读游标**——未读数 = 该对话中 createdAt > lastReadAt 且非本人发送且未撤回的消息数；已读回执 = 对方的 lastReadAt >= 消息 createdAt。
 - **Message**：`type` = "text" | "image" | "file" | "audio"；`recalledAt` 非空即撤回；`replyToId` 自引用（relation 名 "MessageReplies"）；索引 `@@index([conversationId, createdAt])`。
 - **Attachment**：挂 messageId，存 objectKey/url/mimeType/size/width/height/duration（音频秒数）。
+- **User.beans / BeanTransaction**（欢乐豆）：beans 默认 10000（migration 已回填老用户）；账本 `idempotencyKey @unique`（`settle:{gameId}:{uid}` / `relief:{uid}:{date}:{n}`），写账必须「行锁 SELECT FOR UPDATE + 幂等键」保证不重不丢；改动只在 `app/api/internal/beans/*`（服务间，x-internal-secret），不对最终用户暴露。
 
 ## 迁移
 ```bash
 pnpm prisma migrate dev --name <change-name>
 ```
 Prisma 锁定 v6，不要升级。改 schema 后必须 migrate，客户端代码才能用新字段。
+**坑**：migrate 后运行中的 dev server 仍是旧 Prisma client（新模型 undefined → 500），`touch server/index.ts` 触发 tsx watch 重启。
 
 ## REST API 模板
 所有业务 API 在 `app/api/**/route.ts`，固定模式：
