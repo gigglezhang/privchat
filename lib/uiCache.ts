@@ -40,3 +40,22 @@ export function clearChatState(userId: string) {
     sessionStorage.removeItem(key(userId));
   } catch {}
 }
+
+const INPUT_HEIGHT_KEY = "chat-input-height";
+
+export function getInputHeight(): number | null {
+  try {
+    const v = localStorage.getItem(INPUT_HEIGHT_KEY);
+    const n = v ? Number(v) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setInputHeight(h: number | null) {
+  try {
+    if (h == null) localStorage.removeItem(INPUT_HEIGHT_KEY);
+    else localStorage.setItem(INPUT_HEIGHT_KEY, String(Math.round(h)));
+  } catch {}
+}

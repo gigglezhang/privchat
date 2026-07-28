@@ -6,6 +6,7 @@ import type { MergedContent, MergedMessageItem } from "@/lib/types";
 import Avatar from "@/components/Avatar";
 import Lightbox from "@/components/Lightbox";
 import { Dialog } from "@/components/ui/Dialog";
+import { renderEmojis } from "@/lib/emoji";
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -55,7 +56,7 @@ function ItemContent({ item }: { item: MergedMessageItem }) {
     );
   }
 
-  return <p className="whitespace-pre-wrap break-words">{item.content}</p>;
+  return <p className="whitespace-pre-wrap break-words">{renderEmojis(item.content)}</p>;
 }
 
 export default function MergedMessagesDialog({

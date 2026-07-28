@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Check, ChevronRight } from "lucide-react";
 import type { MessageDTO, MergedContent } from "@/lib/types";
@@ -13,8 +13,9 @@ import Lightbox from "@/components/Lightbox";
 import MessageActionSheet from "@/components/MessageActionSheet";
 import MessageContextMenu from "@/components/MessageContextMenu";
 import MergedMessagesDialog from "@/components/MergedMessagesDialog";
+import EmojiEditable from "@/components/EmojiEditable";
 import GameCard from "@/components/GameCard";
-import { Textarea } from "@/components/ui/Input";
+import { renderEmojis } from "@/lib/emoji";
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -43,7 +44,7 @@ function MergedCard({ content }: { content: string }) {
         <span className="flex flex-col gap-0.5">
           {preview.map((msg, i) => (
             <span key={i} className="truncate text-xs opacity-70">
-              {msg.senderName}: {msg.type === "text" ? msg.content : `[${msg.type === "image" ? "图片" : msg.type === "file" ? "文件" : msg.type === "audio" ? "语音" : "视频"}]`}
+              {msg.senderName}: {msg.type === "text" ? renderEmojis(msg.content) : `[${msg.type === "image" ? "图片" : msg.type === "file" ? "文件" : msg.type === "audio" ? "语音" : "视频"}]`}
             </span>
           ))}
         </span>
@@ -126,10 +127,10 @@ function MessageContent({ message: m, isOwn }: { message: MessageDTO; isOwn: boo
       {m.content.split(/(@[^\s@]+)/g).map((seg, i) =>
         seg.startsWith("@") ? (
           <span key={i} className={isOwn ? "font-semibold underline" : "font-medium text-blue-600 dark:text-blue-400"}>
-            {seg}
+            {renderEmojis(seg)}
           </span>
         ) : (
-          <span key={i}>{seg}</span>
+          <span key={i}>{renderEmojis(seg)}</span>
         )
       )}
     </>
@@ -146,13 +147,6 @@ function EditBox({
   onCancel: () => void;
 }) {
   const [value, setValue] = useState(initial);
-  const ref = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    ref.current?.focus();
-    ref.current?.setSelectionRange(value.length, value.length);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   function save() {
     const trimmed = value.trim();
@@ -162,10 +156,10 @@ function EditBox({
 
   return (
     <div className="flex min-w-56 flex-col gap-1.5">
-      <Textarea
-        ref={ref}
+      <EmojiEditable
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        autoFocus
+        onChange={(text) => setValue(text)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -173,8 +167,8 @@ function EditBox({
           }
           if (e.key === "Escape") onCancel();
         }}
-        rows={2}
-        className="px-2 py-1"
+        maxHeight={160}
+        className="rounded-lg border border-white/30 bg-white/10 px-2 py-1"
       />
       <div className="flex justify-end gap-1 text-xs">
         <button onClick={onCancel} className="rounded-md px-2 py-1 opacity-80 hover:opacity-100">
@@ -345,7 +339,7 @@ export default function MessageBubble({
             title="跳转到原消息"
             className="mb-1 max-w-full cursor-pointer truncate rounded-lg bg-zinc-200/70 px-2 py-1 text-xs text-zinc-500 transition-colors hover:bg-zinc-300/70 dark:bg-zinc-700/50 dark:text-zinc-400 dark:hover:bg-zinc-700"
           >
-            引用 {m.replyTo.sender.name}：{m.replyTo.recalledAt ? "消息已撤回" : m.replyTo.type === "text" ? m.replyTo.content : `[${m.replyTo.type}]`}
+            引用 {m.replyTo.sender.name}：{m.replyTo.recalledAt ? "消息已撤回" : m.replyTo.type === "text" ? renderEmojis(m.replyTo.content) : `[${m.replyTo.type}]`}
           </div>
         )}
 

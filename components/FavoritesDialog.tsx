@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Star, Trash2 } from "lucide-react";
 import type { FavoriteDTO } from "@/lib/types";
 import { messagePreview } from "@/lib/notify";
+import { renderEmojis } from "@/lib/emoji";
 import Avatar from "@/components/Avatar";
 import { Dialog } from "@/components/ui/Dialog";
 
@@ -70,7 +71,7 @@ export default function FavoritesDialog({
                     {new Date(f.createdAt).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}
                   </span>
                 </div>
-                <div className="truncate text-sm text-zinc-500 dark:text-zinc-400">{messagePreview(f.message)}</div>
+                <div className="truncate text-sm text-zinc-500 dark:text-zinc-400">{renderEmojis(messagePreview(f.message))}</div>
                 <div className="text-xs text-zinc-400 dark:text-zinc-500">来自：{f.conversationName}</div>
               </div>
             </button>

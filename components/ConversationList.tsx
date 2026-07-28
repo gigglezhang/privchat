@@ -9,6 +9,7 @@ import Avatar from "@/components/Avatar";
 import HoverProfileCard from "@/components/UserHoverCard";
 import ConversationContextMenu from "@/components/ConversationContextMenu";
 import { Skeleton } from "@/components/Skeleton";
+import { renderEmojis } from "@/lib/emoji";
 
 function formatTime(iso: string) {
   const d = new Date(iso);
@@ -30,7 +31,12 @@ function preview(c: ConversationDTO, meId: string) {
   if (m.type === "video") return `${prefix}[视频]`;
   if (m.type === "merged") return `${prefix}[聊天记录]`;
   if (m.type === "game") return `${prefix}[你画我猜]`;
-  return prefix + m.content;
+  return (
+    <>
+      {prefix}
+      {renderEmojis(m.content)}
+    </>
+  );
 }
 
 function UnreadBadge({ conversation }: { conversation: ConversationDTO }) {

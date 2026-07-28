@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Paperclip, Mic, Square, SendHorizontal, Smile, X, Gamepad2 } from "lucide-react";
+import { Paperclip, Mic, Square, Smile, X, Gamepad2 } from "lucide-react";
 import type { EmojiClickData } from "emoji-picker-react";
 import { Theme } from "emoji-picker-react";
 import { getSocket } from "@/lib/socket";
@@ -10,8 +10,11 @@ import type { AttachmentDTO, MessageDTO } from "@/lib/types";
 import Avatar from "@/components/Avatar";
 import { toast } from "@/components/Toast";
 import IconButton from "@/components/ui/IconButton";
+import EmojiEditable, { type EmojiEditableHandle } from "@/components/EmojiEditable";
 import { useIsDark } from "@/lib/useIsDark";
-import { getDraft, setDraft } from "@/lib/uiCache";
+import { getDraft, setDraft, getInputHeight, setInputHeight } from "@/lib/uiCache";
+import { renderEmojis } from "@/lib/emoji";
+import { cn } from "@/lib/utils";
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
@@ -77,6 +80,7 @@ export default function MessageInput({
   replyTo,
   onCancelReply,
   onSend,
+  onHeightChange,
 }: {
   conversationId: string;
   members?: { userId: string; user: { id: string; name: string; avatarUrl?: string | null } }[];
@@ -84,12 +88,19 @@ export default function MessageInput({
   replyTo: MessageDTO | null;
   onCancelReply: () => void;
   onSend: (payload: { type: string; content: string; attachments?: AttachmentDTO[]; mentionIds?: string[] }) => void;
+  onHeightChange?: () => void;
 }) {
   const [value, setValue] = useState(() => getDraft(conversationId));
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editableRef = useRef<EmojiEditableHandle>(null);
   const emojiWrapRef = useRef<HTMLDivElement>(null);
+  const [inputHeight, setInputHeightState] = useState<number | null>(() =>
+    typeof window === "undefined" ? null : getInputHeight()
+  );
+  const [dragging, setDragging] = useState(false);
+  const dragState = useRef<{ startY: number; startHeight: number } | null>(null);
+  const editableWrapRef = useRef<HTMLDivElement>(null);
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [pendingShot, setPendingShot] = useState<{ file: File; preview: string } | null>(null);
@@ -185,16 +196,42 @@ export default function MessageInput({
     return () => document.removeEventListener("mousedown", onDown);
   }, [showGames]);
 
+  const MIN_INPUT_H = 40;
+  const maxInputH = () => Math.max(160, Math.round(window.innerHeight * 0.5));
+
+  function startHeightDrag(e: React.PointerEvent) {
+    e.preventDefault();
+    const current = editableWrapRef.current?.getBoundingClientRect().height ?? 40;
+    dragState.current = { startY: e.clientY, startHeight: current };
+    setDragging(true);
+    const onMove = (ev: PointerEvent) => {
+      const st = dragState.current;
+      if (!st) return;
+      const next = Math.min(maxInputH(), Math.max(MIN_INPUT_H, st.startHeight + (st.startY - ev.clientY)));
+      setInputHeightState(next);
+    };
+    const onUp = () => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      dragState.current = null;
+      setDragging(false);
+      const h = editableWrapRef.current?.getBoundingClientRect().height ?? null;
+      setInputHeight(h);
+      onHeightChange?.();
+    };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+  }
+
+  function resetInputHeight() {
+    setInputHeightState(null);
+    setInputHeight(null);
+    onHeightChange?.();
+  }
+
   function insertEmoji(data: EmojiClickData) {
-    const el = textareaRef.current;
-    const start = el?.selectionStart ?? value.length;
-    const end = el?.selectionEnd ?? value.length;
-    const next = value.slice(0, start) + data.emoji + value.slice(end);
-    setValue(next);
+    editableRef.current?.insertEmoji(data.emoji, data.unified);
     setMentionQuery(null);
-    el?.focus();
-    const caret = start + data.emoji.length;
-    setTimeout(() => el?.setSelectionRange(caret, caret), 0);
   }
 
   function emitTyping(isTyping: boolean) {
@@ -202,12 +239,10 @@ export default function MessageInput({
     isTypingSent.current = isTyping;
   }
 
-  function onChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
-    const v = e.target.value;
-    setValue(v);
+  function onEditableChange(text: string, uptoCaret: string) {
+    setValue(text);
     if (members && members.length > 0) {
-      const uptoCursor = v.slice(0, e.target.selectionStart ?? v.length);
-      const match = uptoCursor.match(/@([^\s@]{0,20})$/);
+      const match = uptoCaret.match(/@([^\s@]{0,20})$/);
       setMentionQuery(match ? match[1] : null);
     }
     if (!isTypingSent.current) emitTyping(true);
@@ -216,13 +251,8 @@ export default function MessageInput({
   }
 
   function pickMention(name: string) {
-    const el = textareaRef.current;
-    const cursor = el?.selectionStart ?? value.length;
-    const uptoCursor = value.slice(0, cursor);
-    const replaced = uptoCursor.replace(/@[^\s@]{0,20}$/, `@${name} `);
-    setValue(replaced + value.slice(cursor));
+    editableRef.current?.replaceMention(name);
     setMentionQuery(null);
-    el?.focus();
   }
 
   const mentionCandidates =
@@ -359,11 +389,24 @@ export default function MessageInput({
   }
 
   return (
-    <div className="border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+    <div ref={emojiWrapRef} className="relative border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <div
+        className="group absolute -top-1 left-0 right-0 z-10 flex h-2 cursor-row-resize items-start justify-center"
+        onPointerDown={startHeightDrag}
+        onDoubleClick={resetInputHeight}
+        title="拖拽调整输入区高度，双击复原"
+      >
+        <div
+          className={cn(
+            "mt-0.5 h-1 w-10 rounded-full bg-zinc-300 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-zinc-600",
+            dragging && "opacity-100 bg-blue-500 dark:bg-blue-500"
+          )}
+        />
+      </div>
       {replyTo && (
         <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-2 text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
           <span className="truncate">
-            引用 {replyTo.sender.name}：{replyTo.type === "text" ? replyTo.content : `[${replyTo.type}]`}
+            引用 {replyTo.sender.name}：{replyTo.type === "text" ? renderEmojis(replyTo.content) : `[${replyTo.type}]`}
           </span>
           <button
             onClick={onCancelReply}
@@ -388,7 +431,24 @@ export default function MessageInput({
           </button>
         </div>
       )}
-      <div className="relative flex items-end gap-2 px-3 py-3 md:px-4">
+      {showEmoji && (
+        <div className="absolute bottom-full left-3 z-20 mb-2 md:left-4">
+          <div className="overflow-hidden rounded-xl border border-zinc-200 shadow-lg animate-zoom-in dark:border-zinc-700">
+            <EmojiPicker
+              onEmojiClick={insertEmoji}
+              getEmojiUrl={(unified) => `/emojis/${unified}.png`}
+              theme={isDark ? Theme.DARK : Theme.LIGHT}
+              searchPlaceHolder="搜索表情"
+              previewConfig={{ showPreview: false }}
+              skinTonesDisabled
+              lazyLoadEmojis
+              width={typeof window === "undefined" ? 320 : Math.min(320, window.innerWidth - 24)}
+              height={400}
+            />
+          </div>
+        </div>
+      )}
+      <div className="relative flex flex-col px-3 py-3 md:px-4">
         {mentionCandidates.length > 0 && (
           <div className="absolute bottom-full left-3 mb-1 max-h-60 w-56 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-zinc-200 bg-white shadow-lg animate-zoom-in dark:border-zinc-700 dark:bg-zinc-800 md:left-4">
             {mentionCandidates.map((m) => (
@@ -407,23 +467,21 @@ export default function MessageInput({
           </div>
         )}
         <input ref={fileRef} type="file" multiple className="hidden" onChange={onPickFile} />
-        <div className="flex flex-1 items-end gap-0.5 rounded-2xl border border-zinc-300 bg-white px-2 py-1.5 transition-shadow focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800 md:gap-1">
-          <div ref={emojiWrapRef} className="relative">
-            {showEmoji && (
-              <div className="absolute bottom-full left-0 z-20 mb-2 overflow-hidden rounded-xl shadow-lg animate-zoom-in">
-                <EmojiPicker
-                  onEmojiClick={insertEmoji}
-                  getEmojiUrl={(unified) => `/emojis/${unified}.png`}
-                  theme={isDark ? Theme.DARK : Theme.LIGHT}
-                  searchPlaceHolder="搜索表情"
-                  previewConfig={{ showPreview: false }}
-                  skinTonesDisabled
-                  lazyLoadEmojis
-                  width={typeof window === "undefined" ? 320 : Math.min(320, window.innerWidth - 24)}
-                  height={400}
-                />
-              </div>
-            )}
+        <div className="flex flex-1 flex-col rounded-2xl border border-zinc-300 bg-white px-2 pt-1.5 pb-1 transition-shadow focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-800">
+          <div ref={editableWrapRef} className="min-w-0 flex-1">
+            <EmojiEditable
+              ref={editableRef}
+              value={value}
+              onChange={onEditableChange}
+              onKeyDown={onKeyDown}
+              height={inputHeight}
+              minHeight={66}
+              maxHeight={128}
+              placeholder={uploading ? "上传中…" : recording ? "录音中，点击 ■ 发送…" : "输入消息，Enter 发送，Shift+Enter 换行"}
+            />
+          </div>
+          <div className="flex items-center gap-0.5 md:gap-1">
+          <div className="relative">
             <IconButton
               icon={<Smile />}
               title="表情"
@@ -484,24 +542,16 @@ export default function MessageInput({
               className="p-1.5"
             />
           </div>
-          <textarea
-            ref={textareaRef}
-            value={value}
-            onChange={onChange}
-            onKeyDown={onKeyDown}
-            rows={1}
-            placeholder={uploading ? "上传中…" : recording ? "录音中，点击 ■ 发送…" : "输入消息，Enter 发送，Shift+Enter 换行"}
-            className="max-h-32 flex-1 resize-none bg-transparent px-1 py-1 text-sm text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-          />
+          <button
+            onClick={() => void submit()}
+            disabled={(!value.trim() && !pendingShot) || uploading}
+            title="发送"
+            className="ml-auto rounded-lg bg-gradient-to-br from-brand-from to-brand-to px-3 py-1.5 text-sm text-white shadow-sm transition-all hover:from-brand-from-hover hover:to-brand-to-hover active:scale-95 disabled:opacity-40"
+          >
+            发送
+          </button>
+          </div>
         </div>
-        <button
-          onClick={() => void submit()}
-          disabled={(!value.trim() && !pendingShot) || uploading}
-          title="发送"
-          className="rounded-xl bg-gradient-to-br from-brand-from to-brand-to p-2.5 text-white shadow-sm transition-all hover:from-brand-from-hover hover:to-brand-to-hover active:scale-95 disabled:opacity-40"
-        >
-          <SendHorizontal className="h-4.5 w-4.5" />
-        </button>
       </div>
     </div>
   );

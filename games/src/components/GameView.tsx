@@ -10,6 +10,7 @@ import { sound } from "@/lib/sound";
 import DrawCanvas from "@/components/DrawCanvas";
 import GuessPanel from "@/components/GuessPanel";
 import ReplayCanvas from "@/components/ReplayCanvas";
+import { renderEmojis } from "@/lib/emoji";
 
 type RoundPrivate = { n: number; choices?: string[]; word?: string };
 
@@ -155,7 +156,7 @@ export default function GameView({
                 className="absolute bottom-24 flex flex-col items-center animate-float-up"
                 style={{ left: `${r.x}%` }}
               >
-                <span className="text-3xl drop-shadow">{r.emoji}</span>
+                <span className="text-3xl drop-shadow">{renderEmojis(r.emoji)}</span>
                 <span className="mt-0.5 rounded-full bg-zinc-950/70 px-1.5 text-[10px] text-zinc-300">
                   {r.name}
                 </span>

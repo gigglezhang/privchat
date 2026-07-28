@@ -123,3 +123,11 @@ body {
 .typing-dot:nth-child(3) {
   animation-delay: 0.3s;
 }
+
+.emoji-img {
+  display: inline-block;
+  height: 1em;
+  width: 1em;
+  vertical-align: -0.12em;
+  user-select: none;
+}

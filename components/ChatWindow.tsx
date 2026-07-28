@@ -553,6 +553,9 @@ export default function ChatWindow({
             replyTo={replyTo}
             onCancelReply={() => setReplyTo(null)}
             onSend={send}
+            onHeightChange={() => {
+              if (stickBottom.current) setTimeout(() => scrollToBottom(), 0);
+            }}
           />
         )}
       </div>

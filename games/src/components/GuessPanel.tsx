@@ -9,6 +9,7 @@ import type { Socket } from "socket.io-client";
 import type { RefObject } from "react";
 import type { ChatItem } from "@/components/DrawGuessClient";
 import { cn } from "@/lib/cn";
+import { renderEmojis, emojiUrl } from "@/lib/emoji";
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
@@ -121,7 +122,7 @@ export default function GuessPanel({
                 )}
               >
                 <span className="text-zinc-500">{item.g.name}：</span>
-                {item.g.text}
+                {renderEmojis(item.g.text)}
                 {item.g.correct && item.g.gained != null && (
                   <span className="ml-1 text-xs text-emerald-500">+{item.g.gained}</span>
                 )}
@@ -140,7 +141,7 @@ export default function GuessPanel({
               className="rounded-lg px-1.5 py-1 text-lg transition-transform hover:scale-125 hover:bg-zinc-800"
               title="发个表情"
             >
-              {e}
+              {renderEmojis(e)}
             </button>
           ))}
           <button
@@ -163,6 +164,7 @@ export default function GuessPanel({
                 lazyLoadEmojis
                 width={320}
                 height={380}
+                getEmojiUrl={(unified) => emojiUrl(unified)}
                 searchPlaceHolder="搜索表情"
                 previewConfig={{ showPreview: false }}
                 onEmojiClick={(d: EmojiClickData) => {
