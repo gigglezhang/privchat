@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Paperclip, Mic, Square, Smile, X, Gamepad2, Spade } from "lucide-react";
+import { Paperclip, Mic, Square, Smile, X, Gamepad2, Spade, Scissors } from "lucide-react";
 import type { EmojiClickData } from "emoji-picker-react";
 import { Theme } from "emoji-picker-react";
 import { getSocket } from "@/lib/socket";
@@ -11,6 +11,7 @@ import Avatar from "@/components/Avatar";
 import { toast } from "@/components/Toast";
 import IconButton from "@/components/ui/IconButton";
 import EmojiEditable, { type EmojiEditableHandle } from "@/components/EmojiEditable";
+import ScreenshotCropper from "@/components/ScreenshotCropper";
 import { useIsDark } from "@/lib/useIsDark";
 import { getDraft, setDraft, getInputHeight, setInputHeight } from "@/lib/uiCache";
 import { renderEmojis } from "@/lib/emoji";
@@ -104,6 +105,7 @@ export default function MessageInput({
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [pendingShot, setPendingShot] = useState<{ file: File; preview: string } | null>(null);
+  const [shotSource, setShotSource] = useState<{ file: File; url: string } | null>(null);
   const isDark = useIsDark();
   const fileRef = useRef<HTMLInputElement>(null);
   const typingTimer = useRef<NodeJS.Timeout | null>(null);
@@ -271,6 +273,96 @@ export default function MessageInput({
       if (old) URL.revokeObjectURL(old.preview);
       return null;
     });
+  }
+
+  function closeShotSource() {
+    setShotSource((old) => {
+      if (old) URL.revokeObjectURL(old.url);
+      return null;
+    });
+  }
+
+  async function startScreenshot() {
+    const tauri = await import("@tauri-apps/api/core").catch(() => null);
+    if (tauri?.isTauri()) {
+      try {
+        await tauri.invoke("request_screenshot");
+      } catch {
+        toast.error("截图失败");
+      }
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      toast.error("当前环境不支持截图，需通过 https 或 localhost 访问");
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    } catch {
+      return;
+    }
+    try {
+      const video = document.createElement("video");
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      await video.play();
+      await new Promise<void>((resolve) => {
+        if (typeof video.requestVideoFrameCallback === "function") {
+          video.requestVideoFrameCallback(() => resolve());
+        } else {
+          setTimeout(resolve, 100);
+        }
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx || canvas.width === 0 || canvas.height === 0) {
+        toast.error("截图失败");
+        return;
+      }
+      ctx.drawImage(video, 0, 0);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) {
+        toast.error("截图失败");
+        return;
+      }
+      const file = new File([blob], `截图-${Date.now()}.png`, { type: "image/png" });
+      setShotSource((old) => {
+        if (old) URL.revokeObjectURL(old.url);
+        return { file, url: URL.createObjectURL(blob) };
+      });
+    } catch {
+      toast.error("截图失败");
+    } finally {
+      stream.getTracks().forEach((t) => t.stop());
+    }
+  }
+
+  async function onCropConfirm(rect: { x: number; y: number; width: number; height: number }) {
+    const src = shotSource;
+    closeShotSource();
+    if (!src) return;
+    try {
+      const bmp = await createImageBitmap(src.file);
+      const canvas = document.createElement("canvas");
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(bmp, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) return;
+      const file = new File([blob], src.file.name, { type: "image/png" });
+      setPendingShot((old) => {
+        if (old) URL.revokeObjectURL(old.preview);
+        return { file, preview: URL.createObjectURL(blob) };
+      });
+    } catch {
+      toast.error("截图失败");
+    }
   }
 
   async function submit() {
@@ -500,6 +592,13 @@ export default function MessageInput({
             className="p-1.5"
           />
           <IconButton
+            icon={<Scissors />}
+            title="截图"
+            disabled={uploading || recording}
+            onClick={() => void startScreenshot()}
+            className="p-1.5"
+          />
+          <IconButton
             icon={recording ? <Square /> : <Mic />}
             title={recording ? "停止并发送" : "录制语音"}
             disabled={uploading}
@@ -554,6 +653,13 @@ export default function MessageInput({
           </div>
         </div>
       </div>
+      {shotSource && (
+        <ScreenshotCropper
+          imgUrl={shotSource.url}
+          onConfirm={(rect) => void onCropConfirm(rect)}
+          onCancel={closeShotSource}
+        />
+      )}
     </div>
   );
 }

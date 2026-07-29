@@ -81,6 +81,11 @@ fn close_overlay(app: &AppHandle) {
   }
 }
 
+#[tauri::command]
+fn request_screenshot(app: AppHandle) {
+  start_screenshot(&app);
+}
+
 fn start_screenshot(app: &AppHandle) {
   if app.get_webview_window(OVERLAY_LABEL).is_some() {
     return;
@@ -159,7 +164,8 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       get_screenshot,
       confirm_screenshot,
-      cancel_screenshot
+      cancel_screenshot,
+      request_screenshot
     ])
     .setup(|app| {
       if cfg!(debug_assertions) {
