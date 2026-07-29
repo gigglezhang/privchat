@@ -63,17 +63,24 @@ export async function POST(req: Request) {
     ...(landlordName !== undefined ? { landlordName } : {}),
   };
 
-  const message = await prisma.message.update({
-    where: { id: gameId },
-    data: { content: JSON.stringify(next) },
-    select: { id: true, conversationId: true, content: true },
+  const content = JSON.stringify(next);
+  const copies = await prisma.message.findMany({
+    where: { gameId, recalledAt: null },
+    select: { id: true, conversationId: true },
+  });
+  await prisma.message.updateMany({
+    where: { gameId, recalledAt: null },
+    data: { content },
   });
 
-  getIo()?.to(`conv:${msg.conversationId}`).emit("message:edited", {
-    messageId: message.id,
-    conversationId: message.conversationId,
-    content: message.content,
-    editedAt: null,
-  });
+  const io = getIo();
+  for (const copy of copies.length > 0 ? copies : [{ id: msg.id, conversationId: msg.conversationId }]) {
+    io?.to(`conv:${copy.conversationId}`).emit("message:edited", {
+      messageId: copy.id,
+      conversationId: copy.conversationId,
+      content,
+      editedAt: null,
+    });
+  }
   return NextResponse.json({ ok: true });
 }

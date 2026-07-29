@@ -15,9 +15,16 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: "游戏不存在" }, { status: 404 });
   }
 
-  const member = await prisma.conversationMember.findUnique({
-    where: { conversationId_userId: { conversationId: msg.conversationId, userId } },
+  const cards = await prisma.message.findMany({
+    where: { gameId, recalledAt: null },
+    select: { conversationId: true },
   });
+  const convIds = [...new Set(cards.map((c) => c.conversationId))];
+  const member = convIds.length
+    ? await prisma.conversationMember.findFirst({
+        where: { userId, conversationId: { in: convIds } },
+      })
+    : null;
   if (!member) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   let card: GameCardContent | null = null;

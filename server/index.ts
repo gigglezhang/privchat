@@ -60,6 +60,15 @@ const messageInclude = {
   reactions: { select: { emoji: true, userId: true } },
 } satisfies Prisma.MessageInclude;
 
+function gameCardLabel(content: string): string {
+  try {
+    const card = JSON.parse(content) as { gameType?: string };
+    if (card.gameType === "doudizhu") return "[斗地主]";
+    if (card.gameType === "draw-guess") return "[你画我猜]";
+  } catch {}
+  return "[游戏]";
+}
+
 app.prepare().then(() => {
   const httpServer = createServer((req, res) => {
     handle(req, res, parse(req.url ?? "/", true));
@@ -328,7 +337,7 @@ app.prepare().then(() => {
           orderBy: { createdAt: "asc" },
         });
         const forwardable = sources.filter(
-          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system" && m.type !== "game"
+          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system"
         );
         if (forwardable.length === 0) return ack?.({ error: "没有可转发的消息" });
 
@@ -340,6 +349,7 @@ app.prepare().then(() => {
               senderId: userId,
               type: src.type,
               content: src.content,
+              ...(src.type === "game" && src.gameId ? { gameId: src.gameId } : {}),
               attachments: {
                 create: src.attachments.map((a) => ({
                   fileName: a.fileName,
@@ -396,7 +406,7 @@ app.prepare().then(() => {
           orderBy: { createdAt: "asc" },
         });
         const forwardable = sources.filter(
-          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system" && m.type !== "game"
+          (m) => myConvIds.has(m.conversationId) && !m.recalledAt && m.type !== "system"
         );
         if (forwardable.length === 0) return ack?.({ error: "没有可转发的消息" });
 
@@ -416,23 +426,26 @@ app.prepare().then(() => {
           }
         }
 
-        const mergedMessages = forwardable.map((m) => ({
-          senderName: m.sender.name,
-          senderAvatarUrl: m.sender.avatarUrl,
-          type: m.type === "merged" ? "text" : m.type,
-          content: m.type === "merged" ? "[聊天记录]" : m.content,
-          createdAt: m.createdAt.toISOString(),
-          attachments: m.type === "merged" ? [] : m.attachments.map((a) => ({
-            fileName: a.fileName,
-            mimeType: a.mimeType,
-            size: a.size,
-            objectKey: a.objectKey,
-            url: a.url,
-            width: a.width,
-            height: a.height,
-            duration: a.duration,
-          })),
-        }));
+        const mergedMessages = forwardable.map((m) => {
+          const asText = m.type === "merged" || m.type === "game";
+          return {
+            senderName: m.sender.name,
+            senderAvatarUrl: m.sender.avatarUrl,
+            type: asText ? "text" : m.type,
+            content: m.type === "merged" ? "[聊天记录]" : m.type === "game" ? gameCardLabel(m.content) : m.content,
+            createdAt: m.createdAt.toISOString(),
+            attachments: asText ? [] : m.attachments.map((a) => ({
+              fileName: a.fileName,
+              mimeType: a.mimeType,
+              size: a.size,
+              objectKey: a.objectKey,
+              url: a.url,
+              width: a.width,
+              height: a.height,
+              duration: a.duration,
+            })),
+          };
+        });
 
         const message = await prisma.message.create({
           data: {

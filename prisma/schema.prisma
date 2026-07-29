@@ -104,13 +104,14 @@ model Message {
   id              String    @id @default(cuid())
   conversationId  String
   senderId        String
-  type            String    @default("text") // "text" | "image" | "file" | "audio" | "video" | "system"
-  content         String    @default("")
+  type            String   @default("text") // "text" | "image" | "file" | "audio" | "video" | "system"
+  content         String   @default("")
+  gameId          String? // type="game" 时指向本局游戏 id（原消息为自身 id，转发副本为原消息 id）
   replyToId       String?
   mentionIds      String[]
   recalledAt      DateTime?
   editedAt        DateTime?
-  createdAt       DateTime  @default(now())
+  createdAt       DateTime @default(now())
 
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender          User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
@@ -121,6 +122,7 @@ model Message {
   favorites       Favorite[]
 
   @@index([conversationId, createdAt])
+  @@index([gameId])
 }
 
 model GroupInvite {

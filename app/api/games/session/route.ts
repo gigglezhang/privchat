@@ -52,7 +52,10 @@ export async function POST(req: Request) {
 
   const message = await prisma.message.update({
     where: { id: created.id },
-    data: { content: JSON.stringify({ ...card, gameId: created.id } satisfies GameCardContent) },
+    data: {
+      content: JSON.stringify({ ...card, gameId: created.id } satisfies GameCardContent),
+      gameId: created.id,
+    },
     include: messageInclude,
   });
 
