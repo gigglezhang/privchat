@@ -2,6 +2,14 @@ import type { Card, Hand, HandTypeName } from "./cards";
 
 export type BidAction = "call" | "grab" | "pass";
 
+export type BotLevel = "simple" | "ai";
+
+export const BOT_UID_PREFIX = "bot:";
+
+export function isBotUid(uid: string): boolean {
+  return uid.startsWith(BOT_UID_PREFIX);
+}
+
 export type SeatAction =
   | { kind: "play"; cards: Card[]; type: HandTypeName }
   | { kind: "pass" }
@@ -13,6 +21,7 @@ export type DdzPlayer = {
   avatarUrl: string | null;
   online: boolean;
   seat: number | null; // 0-2 座位; null = 旁观
+  bot?: BotLevel;
 };
 
 export type SettleInfo = {
@@ -67,6 +76,7 @@ export type ClientSeatInfo = {
   cardCount: number;
   balance: number | null;
   trustee: boolean;
+  bot?: BotLevel;
 };
 
 export type ClientState = {
@@ -121,6 +131,7 @@ export function sanitize(state: DdzState): ClientState {
       cardCount: state.hands[p.userId]?.length ?? 0,
       balance: state.balances[p.userId] ?? null,
       trustee: !!state.trustee[p.userId],
+      ...(p.bot ? { bot: p.bot } : {}),
     };
   }
   const revealed = state.landlordSeat !== null || state.status === "finished";

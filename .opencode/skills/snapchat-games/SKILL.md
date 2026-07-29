@@ -49,8 +49,17 @@ games/src/
 - 内部 API（`x-internal-secret`，共享校验在 `lib/internal-auth.ts`）：
   - `GET /api/internal/beans/balance?uids=` → 余额 + 当日剩余低保次数。
   - `POST /api/internal/beans/relief { uid }` → **领取时余额<1000 才给** +4000，每日 2 次（行锁 + 幂等键防并发双领）。
-  - `POST /api/internal/beans/settle { gameId, deltas }` → 单事务：`SELECT ... FOR UPDATE` 锁用户行 → **负 delta 按余额封顶、正 delta 等比缩减（保证 Σdelta=0 豆守恒）** → 写账本+更新余额；**按 gameId 幂等，重放返回 duplicate 不重复扣款**（reportToMain 有重试，必须幂等）。
+  - `POST /api/internal/beans/settle { gameId, deltas }` → 单事务：`SELECT ... FOR UPDATE` 锁用户行 → 负 delta 按余额封顶 → **有负 delta 时正 delta 从实收池分配（all-human Σ=0 守恒）；无负 delta（人机局真人纯赢）按原值发放** → 写账本+更新余额；**按 gameId 幂等，重放返回 duplicate 不重复扣款**（reportToMain 有重试，必须幂等）。
 - 结算规则：底分 100 × 倍数（抢地主×2/炸×2/春天×2，封顶 64）；地主赢拿两家、输赔两家。
+
+## 斗地主人机（bot.ts / ai-bot.ts，2026-07 新增）
+- `DdzPlayer.bot?: "simple" | "ai"`，uid 固定 `bot:{seat}`，永远 online，无 DB 账号；`isBotUid()` 判断。**仅发起人**可 `ddz:add-bot/remove-bot`（lobby 阶段，最多 2 个 = `MAX_BOTS`），人机虚拟余额 10000 纯展示。
+- **调度**：人机没有 socket，`engine.ts` 在 `mutateDdz` 出口 `scheduleBot` 挂定时器（叫牌 0.8s+/出牌 1s+ 随机拟人延迟）回调锁内行动；**timer 带 `status:seat:endsAt` key，同 key 不重排**（否则客户端 ping 会把人机 timer 永远推迟 → 牌局卡死，修过这个 bug）。
+- 简单人机：叫牌按手牌强度打分（王/2/炸弹加权），出牌复用 `autoPlay`。
+- AI 人机（`ai-bot.ts`）：env `DDZ_AI_BASE_URL/API_KEY/MODEL`（OpenAI 兼容），fetch 调 chat/completions + **tool_choice 强制工具调用**（`play_cards`/`bid`），8s 超时；结果过 `hasCards/analyze/canBeat` 校验，**任何失败降级简单人机**。**未配置时 `handleAddBot` 直接拒绝 ai 等级**（客户端经 `GET /games/api/config` 拿 `{aiBot}` 禁用按钮），不再静默降级入座。
+- **DeepSeek v4 坑**：v4-flash/v4-pro 是思考模型，`tool_choice` 强制指定函数报 `Thinking mode does not support this tool_choice`；请求体必须带 `thinking: {type:"disabled"}`（代码按 baseURL 含 "deepseek" 自动加）。模型 ID 全小写（`deepseek-v4-flash`），用 `GET /models` 可查可用列表。
+- 结算：`finishLocked` 把 bot delta 从 `settleBeans` 过滤（真人 DB 正常结算），人机盈亏以虚拟 balanceAfter 合并进 `SettleInfo.applied` 展示；**真人子集不守恒是预期**（人机赢=蒸发、输=凭空）。
+- 坑：`handleDisconnect` 的 `anyOnline` 必须排除 bot（否则全员离线结束逻辑失效）；`refreshBalances`/`fetchBalances` 跳过 bot uid。
 
 ## 斗地主引擎（games/src/games/doudizhu/）
 - `cards.ts` 纯函数牌型库：14 种牌型 analyze/canBeat/findBeat（最小压牌提示）/autoPlay（托管）；牌编码 = 花色前缀(S/H/C/D)+点数，小王 XJ 大王 BJ。

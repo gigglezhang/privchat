@@ -48,7 +48,7 @@ export default function DdzFinished({
                     ) : (
                       <span className="w-4 shrink-0" />
                     )}
-                    <Avatar name={seat?.name ?? "玩家"} avatarUrl={seat?.avatarUrl} size="sm" href={profileUrl(a.uid)} />
+                    <Avatar name={seat?.name ?? "玩家"} avatarUrl={seat?.avatarUrl} size="sm" href={seat?.bot ? undefined : profileUrl(a.uid)} />
                     <span className="min-w-0 flex-1 truncate text-sm" title={seat?.name}>
                       {seat?.name ?? "玩家"}
                       {a.uid === me.userId && <span className="text-zinc-500">（你）</span>}

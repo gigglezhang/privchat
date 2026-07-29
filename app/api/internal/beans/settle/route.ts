@@ -50,7 +50,7 @@ export async function POST(req: Request) {
 
       const negatives = deltas.filter((d) => d.delta < 0);
       const positives = deltas.filter((d) => d.delta > 0);
-      const plannedPay = negatives.reduce((s, d) => s + -d.delta, 0);
+      const plannedGain = positives.reduce((s, d) => s + d.delta, 0);
 
       const out = new Map<string, Applied>();
       let actualPay = 0;
@@ -63,11 +63,13 @@ export async function POST(req: Request) {
         out.set(d.uid, { uid: d.uid, delta: -pay, balanceAfter });
       }
 
-      const scale = plannedPay > 0 ? actualPay / plannedPay : 1;
+      // 有负 delta 时正 delta 从实收池等比分配(豆守恒); 无负 delta(人机局真人纯赢)时按原值发放
+      const pool = negatives.length === 0 ? plannedGain : Math.min(actualPay, plannedGain);
+      const scale = plannedGain > 0 ? pool / plannedGain : 1;
       let distributed = 0;
       const gains: { uid: string; gain: number }[] = positives.map((d, i) => {
         const isLast = i === positives.length - 1;
-        const gain = isLast ? actualPay - distributed : Math.floor(d.delta * scale);
+        const gain = isLast ? pool - distributed : Math.floor(d.delta * scale);
         distributed += gain;
         return { uid: d.uid, gain };
       });

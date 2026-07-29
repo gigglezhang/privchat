@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { RefObject } from "react";
-import { Crown, Loader2, Play, Spade, Users, Coins, HeartHandshake } from "lucide-react";
+import { Bot, Crown, Loader2, Play, Spade, Users, Coins, HeartHandshake } from "lucide-react";
 import type { Socket } from "socket.io-client";
 import type { ClientState } from "@/games/doudizhu/protocol";
 import { cn } from "@/lib/cn";
@@ -20,6 +20,7 @@ export default function DdzLobby({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
   const isStarter = state.starterId === me.userId;
   const mySeat = state.seats.findIndex((s) => s?.userId === me.userId);
   const seated = state.seats.filter(Boolean).length;
@@ -42,6 +43,13 @@ export default function DdzLobby({
   }
 
   const canStart = seated === 3 && state.seats.every((s) => s!.online);
+
+  useEffect(() => {
+    fetch("/games/api/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { aiBot?: boolean } | null) => setAiAvailable(d?.aiBot === true))
+      .catch(() => setAiAvailable(false));
+  }, []);
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
@@ -83,7 +91,7 @@ export default function DdzLobby({
               {seat ? (
                 <>
                   <div className="relative">
-                    <Avatar name={seat.name} avatarUrl={seat.avatarUrl} size="md" href={profileUrl(seat.userId)} />
+                    <Avatar name={seat.name} avatarUrl={seat.avatarUrl} size="md" href={seat.bot ? undefined : profileUrl(seat.userId)} />
                     <span
                       className={cn(
                         "absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-zinc-800",
@@ -95,6 +103,17 @@ export default function DdzLobby({
                     {seat.name}
                     {seat.userId === me.userId && <span className="text-zinc-500">（你）</span>}
                   </span>
+                  {seat.bot && (
+                    <span
+                      className={cn(
+                        "flex items-center gap-1 rounded-full px-2 py-0.5 text-xs",
+                        seat.bot === "ai" ? "bg-brand-to/15 text-brand-to" : "bg-zinc-700/60 text-zinc-400"
+                      )}
+                    >
+                      <Bot className="h-3 w-3" />
+                      {seat.bot === "ai" ? "AI" : "简单"}
+                    </span>
+                  )}
                   <span className="text-xs text-amber-400">{seat.balance ?? "…"} 豆</span>
                   {seat.userId === state.starterId && <Crown className="h-4 w-4 text-amber-400" />}
                   {seat.userId === me.userId && (
@@ -106,16 +125,50 @@ export default function DdzLobby({
                       离开座位
                     </button>
                   )}
+                  {isStarter && seat.bot && (
+                    <button
+                      onClick={() => emit("ddz:remove-bot", { seat: i })}
+                      disabled={busy}
+                      className="mt-1 text-xs text-zinc-500 underline hover:text-zinc-300"
+                    >
+                      移除
+                    </button>
+                  )}
                 </>
               ) : (
-                <button
-                  onClick={() => emit("ddz:take-seat", { seat: i })}
-                  disabled={busy || mySeat !== -1}
-                  className="flex h-full w-full flex-col items-center justify-center gap-1 text-sm text-zinc-500 transition-colors hover:text-zinc-300 disabled:opacity-40"
-                >
-                  <span className="text-xl">+</span>
-                  {mySeat === -1 ? "入座" : "空位"}
-                </button>
+                <div className="flex h-full w-full flex-col items-center justify-center gap-1.5">
+                  {mySeat === -1 ? (
+                    <button
+                      onClick={() => emit("ddz:take-seat", { seat: i })}
+                      disabled={busy}
+                      className="flex flex-col items-center gap-1 text-sm text-zinc-500 transition-colors hover:text-zinc-300 disabled:opacity-40"
+                    >
+                      <span className="text-xl">+</span>
+                      入座
+                    </button>
+                  ) : (
+                    !isStarter && <span className="text-sm text-zinc-600">空位</span>
+                  )}
+                  {isStarter && (
+                    <>
+                      <button
+                        onClick={() => emit("ddz:add-bot", { seat: i, level: "simple" })}
+                        disabled={busy}
+                        className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-400 transition-colors hover:bg-zinc-800 disabled:opacity-40"
+                      >
+                        +简单人机
+                      </button>
+                      <button
+                        onClick={() => emit("ddz:add-bot", { seat: i, level: "ai" })}
+                        disabled={busy || aiAvailable !== true}
+                        title={aiAvailable === false ? "未配置 AI 模型，不可用" : undefined}
+                        className="rounded border border-brand-to/50 px-2 py-0.5 text-xs text-brand-to transition-colors hover:bg-zinc-800 disabled:opacity-40"
+                      >
+                        +AI人机
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           ))}

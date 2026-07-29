@@ -32,6 +32,9 @@ export default function DoudizhuClient({ ticket }: { ticket: string }) {
   const socketRef = useRef<Socket | null>(null);
   const stateRef = useRef<ClientState | null>(null);
   stateRef.current = state;
+  const meRef = useRef<{ userId: string; name: string } | null>(null);
+  meRef.current = me;
+  const gameIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -71,7 +74,10 @@ export default function DoudizhuClient({ ticket }: { ticket: string }) {
                 setError(ack.error);
                 return;
               }
-              if (ack?.state) setState(ack.state);
+              if (ack?.state) {
+                setState(ack.state);
+                gameIdRef.current = ack.state.gameId;
+              }
               if (ack?.hand) setHand(ack.hand);
             }
           );
@@ -80,9 +86,21 @@ export default function DoudizhuClient({ ticket }: { ticket: string }) {
         socket.on("ddz:state", (s: ClientState) => {
           const prev = stateRef.current;
           if (prev?.status !== "finished" && s.status === "finished") sound.fanfare();
+          const uid = meRef.current?.userId;
+          if (uid) {
+            const seat = s.seats.findIndex((p) => p?.userId === uid);
+            const myTurnNow = seat !== -1 && s.status === "playing" && s.turnSeat === seat;
+            const myBidNow = seat !== -1 && s.status === "bidding" && s.bidSeat === seat;
+            const wasMyTurn = seat !== -1 && prev?.status === "playing" && prev.turnSeat === seat;
+            const wasMyBid = seat !== -1 && prev?.status === "bidding" && prev.bidSeat === seat;
+            if ((myTurnNow && !wasMyTurn) || (myBidNow && !wasMyBid)) sound.ding();
+          }
           setState(s);
         });
-        socket.on("ddz:hand", ({ cards }: { cards: Card[] }) => setHand(cards));
+        socket.on("ddz:hand", ({ gameId, cards }: { gameId?: string; cards: Card[] }) => {
+          // 手牌按用户房间广播, 多开标签页时会串局; 只接受本局的手牌(join ack 自带手牌, 赛前消息可安全忽略)
+          if (gameIdRef.current && gameId === gameIdRef.current) setHand(cards);
+        });
         socket.on("ddz:action", (a: ActionEvent) => {
           setLastAction({ ...a });
           if (a.kind === "play") {

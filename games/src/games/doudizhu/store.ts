@@ -36,3 +36,18 @@ export async function createDdzState(init: Omit<DdzState, "updatedAt">): Promise
 export function withDdzLock<T>(gameId: string, fn: () => Promise<T>): Promise<T> {
   return withGameLock(`ddz:${gameId}`, fn);
 }
+
+const seatedKey = (uid: string) => `ddz:seated:{${uid}}`;
+const SEATED_TTL = 3 * 3600;
+
+export async function loadSeatedGame(uid: string): Promise<string | null> {
+  return redis.get(seatedKey(uid));
+}
+
+export async function saveSeatedGame(uid: string, gameId: string): Promise<void> {
+  await redis.set(seatedKey(uid), gameId, "EX", SEATED_TTL);
+}
+
+export async function clearSeatedGame(uid: string, gameId: string): Promise<void> {
+  if ((await redis.get(seatedKey(uid))) === gameId) await redis.del(seatedKey(uid));
+}

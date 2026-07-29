@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { Bot, Coins, Crown, Timer } from "lucide-react";
+import { Bot, Coins, Crown, Timer, Volume2, VolumeX } from "lucide-react";
 import type { Socket } from "socket.io-client";
 import type { Card } from "@/games/doudizhu/cards";
 import { analyze, canBeat, HAND_TYPE_LABEL } from "@/games/doudizhu/cards";
 import type { ClientState, ClientSeatInfo } from "@/games/doudizhu/protocol";
 import { cn } from "@/lib/cn";
+import { sound } from "@/lib/sound";
 import Avatar from "@/components/Avatar";
 import { profileUrl } from "@/lib/main-url";
 import PlayingCard from "./PlayingCard";
@@ -49,7 +50,7 @@ function SeatPanel({
       )}
     >
       <div className="relative">
-        <Avatar name={seat.name} avatarUrl={seat.avatarUrl} size="md" href={profileUrl(seat.userId)} />
+        <Avatar name={seat.name} avatarUrl={seat.avatarUrl} size="md" href={seat.bot ? undefined : profileUrl(seat.userId)} />
         <span
           className={cn(
             "absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-zinc-900",
@@ -60,7 +61,11 @@ function SeatPanel({
       <div className="flex items-center gap-1.5 text-sm">
         <span className="max-w-20 truncate font-medium" title={seat.name}>{seat.name}</span>
         {isLandlord && <Crown className="h-4 w-4 text-amber-400" />}
-        {seat.trustee && <Bot className="h-3.5 w-3.5 text-sky-400" />}
+        {seat.bot ? (
+          <Bot className={cn("h-3.5 w-3.5", seat.bot === "ai" ? "text-brand-to" : "text-zinc-400")} />
+        ) : (
+          seat.trustee && <Bot className="h-3.5 w-3.5 text-sky-400" />
+        )}
       </div>
       <div className="text-xs text-zinc-400">{label}</div>
       <div className="flex items-center gap-2 text-xs">
@@ -81,10 +86,10 @@ function SeatPanel({
 
 function PlayedCards({ cards }: { cards: Card[] }) {
   return (
-    <div className="flex items-center">
+    <div key={cards.join()} className="flex items-center animate-zoom-in">
       {cards.map((c, i) => (
-        <div key={`${c}-${i}`} className={cn(i > 0 && "-ml-6")}>
-          <PlayingCard card={c} size="sm" />
+        <div key={`${c}-${i}`} className={cn(i > 0 && "-ml-5")}>
+          <PlayingCard card={c} size="md" />
         </div>
       ))}
     </div>
@@ -110,6 +115,10 @@ export default function DdzTable({
   const [selected, setSelected] = useState<Card[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const lastTickRef = useRef<number | null>(null);
+
+  useEffect(() => setMuted(sound.isMuted()), []);
 
   const mySeat = state.seats.findIndex((s) => s?.userId === me.userId);
   const iSeated = mySeat !== -1;
@@ -117,6 +126,7 @@ export default function DdzTable({
   const leftSeat = state.seats[(anchor + 2) % 3];
   const rightSeat = state.seats[(anchor + 1) % 3];
   const mySeatInfo = iSeated ? state.seats[mySeat] : null;
+  const anchorSeatInfo = !iSeated ? state.seats[anchor] : null;
   const myTurn = state.status === "playing" && iSeated && state.turnSeat === mySeat;
   const myBidTurn = state.status === "bidding" && iSeated && state.bidSeat === mySeat;
   const isLandlord = iSeated && state.landlordSeat === mySeat;
@@ -135,6 +145,23 @@ export default function DdzTable({
     setSelected([]);
     setError(null);
   }, [state.turnSeat, state.status, state.bidSeat]);
+
+  useEffect(() => {
+    if (myTurn && remainPlay !== null && remainPlay <= 5 && remainPlay > 0) {
+      if (lastTickRef.current !== remainPlay) {
+        lastTickRef.current = remainPlay;
+        sound.tick();
+      }
+    } else {
+      lastTickRef.current = null;
+    }
+  }, [myTurn, remainPlay]);
+
+  function toggleMute() {
+    const v = !muted;
+    setMuted(v);
+    sound.setMuted(v);
+  }
 
   useEffect(() => {
     if (lastAction?.kind === "play" && iSeated && lastAction.seat === mySeat) setSelected([]);
@@ -186,6 +213,13 @@ export default function DdzTable({
               ))}
             </div>
           )}
+          <button
+            onClick={toggleMute}
+            className="text-zinc-400 transition-colors hover:text-zinc-200"
+            title={muted ? "取消静音" : "静音"}
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
           <span className="flex items-center gap-1 text-amber-400">
             <Coins className="h-4 w-4" />
             {mySeatInfo?.balance ?? state.spectators.find((s) => s.userId === me.userId)?.balance ?? "…"}
@@ -199,7 +233,7 @@ export default function DdzTable({
           {leftSeat && (
             <SeatPanel
               seat={leftSeat}
-              label="上家"
+              label={iSeated ? "上家" : `座位${leftSeat.seat + 1}`}
               isLandlord={state.landlordSeat === leftSeat.seat}
               active={
                 (state.status === "playing" && state.turnSeat === leftSeat.seat) ||
@@ -257,6 +291,14 @@ export default function DdzTable({
               {remainBid !== null && <p className="text-xs text-zinc-500">{remainBid}s</p>}
             </div>
           )}
+          {state.status === "playing" && state.lastHand && (
+            <div className="flex flex-col items-center gap-2">
+              <p className="text-xs text-zinc-400">
+                {state.seats[state.lastHand.seat]?.name} · {HAND_TYPE_LABEL[state.lastHand.type]}
+              </p>
+              <PlayedCards cards={state.lastHand.cards} />
+            </div>
+          )}
           {lastAction?.kind === "play" && (lastAction.type === "bomb" || lastAction.type === "rocket") && (
             <div key={`${lastAction.seat}-${lastAction.cards.join()}`} className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <span className="text-6xl animate-zoom-in">{lastAction.type === "rocket" ? "🚀" : "💣"}</span>
@@ -268,7 +310,7 @@ export default function DdzTable({
           {rightSeat && (
             <SeatPanel
               seat={rightSeat}
-              label="下家"
+              label={iSeated ? "下家" : `座位${rightSeat.seat + 1}`}
               isLandlord={state.landlordSeat === rightSeat.seat}
               active={
                 (state.status === "playing" && state.turnSeat === rightSeat.seat) ||
@@ -292,16 +334,53 @@ export default function DdzTable({
       </div>
 
       <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2 pb-2">
+        {anchorSeatInfo && (
+          <>
+            {state.lastActions[anchor]?.kind === "play" && (
+              <PlayedCards cards={(state.lastActions[anchor] as { cards: Card[] }).cards} />
+            )}
+            <SeatPanel
+              seat={anchorSeatInfo}
+              label={`座位${anchor + 1}`}
+              isLandlord={state.landlordSeat === anchor}
+              active={
+                (state.status === "playing" && state.turnSeat === anchor) ||
+                (state.status === "bidding" && state.bidSeat === anchor)
+              }
+              remain={
+                state.status === "playing" && state.turnSeat === anchor
+                  ? remainPlay
+                  : state.status === "bidding" && state.bidSeat === anchor
+                    ? remainBid
+                    : null
+              }
+              bidLabel={state.status === "bidding" ? bidLabelFor(anchor) : null}
+              action={state.lastActions[anchor]}
+            />
+          </>
+        )}
         {iSeated && mySeatInfo && (
-          <div className="flex items-center gap-2 text-sm">
+          <div
+            className={cn(
+              "flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-shadow",
+              myTurn
+                ? "border-brand-to shadow-[0_0_14px_rgba(217,70,239,0.45)]"
+                : "border-transparent"
+            )}
+          >
             <Avatar name={me.name} avatarUrl={mySeatInfo.avatarUrl} size="xs" href={profileUrl(me.userId)} />
             <span className="font-medium">
               {me.name}
               {isLandlord && <Crown className="ml-1 inline h-4 w-4 text-amber-400" />}
             </span>
             {state.status === "playing" && myTurn && remainPlay !== null && (
-              <span className={cn("flex items-center gap-1 text-xs", remainPlay <= 5 ? "text-red-400" : "text-zinc-400")}>
-                <Timer className="h-3 w-3" />
+              <span
+                className={cn(
+                  "flex items-center gap-1 text-base font-bold",
+                  remainPlay <= 5 ? "text-red-400" : "text-brand-to"
+                )}
+              >
+                <Timer className="h-4 w-4" />
                 {remainPlay}s
               </span>
             )}
@@ -318,6 +397,11 @@ export default function DdzTable({
 
         {state.status === "playing" && iSeated && (
           <div className="mb-5 flex h-5 items-center justify-center">
+            {myTurn && selected.length === 0 && (
+              <p className="text-sm font-medium text-brand-to animate-pulse">
+                轮到你出牌{freePlay ? " · 任意出" : target ? ` · 压${HAND_TYPE_LABEL[target.type]}` : ""}
+              </p>
+            )}
             {selected.length > 0 && !selectedHand && <p className="text-xs text-red-400">牌型不合法</p>}
             {selectedHand && selectedTooSmall && (
               <p className="text-xs text-amber-400">{HAND_TYPE_LABEL[selectedHand.type]} · 压不过上家</p>
@@ -364,7 +448,11 @@ export default function DdzTable({
             <button
               onClick={() => emit("ddz:play", { cards: selected })}
               disabled={!canPlay || busy}
-              className="rounded-lg bg-gradient-to-r from-brand-from to-brand-to px-8 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+              className={cn(
+                "rounded-lg bg-gradient-to-r from-brand-from to-brand-to px-8 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40",
+                myTurn && "shadow-[0_0_16px_rgba(217,70,239,0.55)]",
+                canPlay && "animate-pulse"
+              )}
             >
               出牌
             </button>

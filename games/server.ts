@@ -23,6 +23,8 @@ import {
   handleJoin as ddzJoin,
   handleTakeSeat as ddzTakeSeat,
   handleLeaveSeat as ddzLeaveSeat,
+  handleAddBot as ddzAddBot,
+  handleRemoveBot as ddzRemoveBot,
   handleStart as ddzStart,
   handleBid as ddzBid,
   handlePlay as ddzPlay,
@@ -195,6 +197,26 @@ app.prepare().then(() => {
         ack?.({ ok: true });
       } catch (err) {
         ack?.({ error: ddzErr(err, "操作失败") });
+      }
+    });
+
+    socket.on("ddz:add-bot", async (payload, ack) => {
+      try {
+        const result = await ddzAddBot(io, gameId, player.uid, payload?.seat, payload?.level);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: ddzErr(err, "添加人机失败") });
+      }
+    });
+
+    socket.on("ddz:remove-bot", async (payload, ack) => {
+      try {
+        const result = await ddzRemoveBot(io, gameId, player.uid, payload?.seat);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: ddzErr(err, "移除人机失败") });
       }
     });
 

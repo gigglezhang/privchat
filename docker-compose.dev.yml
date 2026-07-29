@@ -99,6 +99,9 @@ services:
       GAME_INTERNAL_SECRET: dev-game-internal-secret
       MAIN_API_URL: http://app:3000
       NEXT_PUBLIC_MAIN_URL: ${NEXT_PUBLIC_MAIN_URL:-}
+      DDZ_AI_BASE_URL: ${DDZ_AI_BASE_URL:-}
+      DDZ_AI_API_KEY: ${DDZ_AI_API_KEY:-}
+      DDZ_AI_MODEL: ${DDZ_AI_MODEL:-}
     volumes:
       - ./games:/app
       - /app/node_modules

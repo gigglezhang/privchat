@@ -1,10 +1,13 @@
 import type { Server } from "socket.io";
 import type { Card, Hand } from "./cards";
 import { analyze, autoPlay, canBeat, deal, findBeat, hasCards, removeCards, sortCards } from "./cards";
-import type { BidAction, DdzState, SettleInfo } from "./protocol";
-import { playerAtSeat, sanitize, seatedPlayers, seatOf } from "./protocol";
-import { deleteDdzState, loadDdzState, saveDdzState, withDdzLock } from "./store";
+import type { BidAction, BotLevel, DdzState, SettleInfo } from "./protocol";
+import { isBotUid, playerAtSeat, sanitize, seatedPlayers, seatOf } from "./protocol";
+import { decideBid, decidePlay } from "./bot";
+import { aiConfigured } from "./ai-bot";
+import { clearSeatedGame, deleteDdzState, loadDdzState, loadSeatedGame, saveDdzState, saveSeatedGame, withDdzLock } from "./store";
 import { claimRelief, fetchBalances, settleBeans } from "./beans";
+import type { SettleResult } from "./beans";
 import { reportToMain } from "@/lib/main-api";
 import { userRoom } from "@/lib/rooms";
 
@@ -14,6 +17,8 @@ const TICK_TOLERANCE = 2_000;
 export const BASE_SCORE = 100;
 export const MIN_SEAT_BALANCE = 100;
 const MAX_MULTIPLIER = 64;
+const MAX_BOTS = 2;
+const BOT_BALANCE = 10000;
 
 export const ddzRoom = (id: string) => `ddz:${id}`;
 
@@ -32,11 +37,11 @@ export function broadcastState(io: Server, state: DdzState) {
 }
 
 function emitHand(io: Server, state: DdzState, uid: string) {
-  io.to(userRoom(uid)).emit("ddz:hand", { cards: sortCards(state.hands[uid] ?? []) });
+  io.to(userRoom(uid)).emit("ddz:hand", { gameId: state.gameId, cards: sortCards(state.hands[uid] ?? []) });
 }
 
 async function refreshBalances(state: DdzState, uids: string[]) {
-  const infos = await fetchBalances(uids);
+  const infos = await fetchBalances(uids.filter((u) => !isBotUid(u)));
   for (const info of infos) {
     state.balances[info.uid] = info.balance;
     state.reliefRemaining[info.uid] = info.reliefRemaining;
@@ -163,21 +168,27 @@ async function finishLocked(io: Server, state: DdzState, winner: "landlord" | "f
   }
 
   let settle: SettleInfo | null = null;
-  const applied = deltas.length > 0 ? await settleBeans(state.gameId, deltas) : null;
-  if (applied) {
+  if (deltas.length > 0) {
+    const real = deltas.filter((d) => !isBotUid(d.uid));
+    const virtual = deltas.filter((d) => isBotUid(d.uid));
+    let applied: SettleResult[] | null = real.length > 0 ? await settleBeans(state.gameId, real) : [];
+    if (!applied) {
+      console.error("[ddz] settle unavailable, reporting raw deltas", state.gameId);
+      applied = real.map((d) => ({ uid: d.uid, delta: d.delta, balanceAfter: (state.balances[d.uid] ?? 0) + d.delta }));
+    }
     for (const a of applied) state.balances[a.uid] = a.balanceAfter;
+    for (const d of virtual) {
+      const balanceAfter = (state.balances[d.uid] ?? 0) + d.delta;
+      state.balances[d.uid] = balanceAfter;
+      applied.push({ uid: d.uid, delta: d.delta, balanceAfter });
+    }
     settle = { applied, multiplier: state.multiplier, bombs: state.bombs, spring, landlordWin: winner === "landlord" };
-  } else if (deltas.length > 0) {
-    console.error("[ddz] settle unavailable, reporting raw deltas", state.gameId);
-    settle = {
-      applied: deltas.map((d) => ({ uid: d.uid, delta: d.delta, balanceAfter: (state.balances[d.uid] ?? 0) + d.delta })),
-      multiplier: state.multiplier,
-      bombs: state.bombs,
-      spring,
-      landlordWin: winner === "landlord",
-    };
   }
   state.settle = settle;
+
+  for (const p of seatedPlayers(state)) {
+    if (!p.bot) await clearSeatedGame(p.userId, state.gameId);
+  }
 
   await saveDdzState(state);
   broadcastState(io, state);
@@ -245,7 +256,7 @@ async function trusteePlayLocked(io: Server, state: DdzState): Promise<void> {
   const hand = state.hands[player.userId] ?? [];
   const target = effectiveTarget(state);
   const pick = autoPlay(hand, target);
-  state.trustee[player.userId] = true;
+  if (!player.bot) state.trustee[player.userId] = true;
   await applyPlayLocked(io, state, state.turnSeat, pick);
 }
 
@@ -273,6 +284,54 @@ async function tickLocked(io: Server, state: DdzState): Promise<void> {
 
 export type MutateResult<T> = { ok: true; value?: T } | { ok: false; error: string };
 
+const botTimers = new Map<string, { timer: NodeJS.Timeout; key: string }>();
+
+async function botActLocked(io: Server, state: DdzState): Promise<void> {
+  if (state.status === "bidding") {
+    const p = playerAtSeat(state, state.bidSeat);
+    if (!p?.bot) return;
+    const action = await decideBid(state, state.bidSeat);
+    resolveBidLocked(io, state, action);
+    await saveDdzState(state);
+    broadcastState(io, state);
+    return;
+  }
+  if (state.status === "playing") {
+    const p = playerAtSeat(state, state.turnSeat);
+    if (!p?.bot) return;
+    const cards = await decidePlay(state, state.turnSeat);
+    await applyPlayLocked(io, state, state.turnSeat, cards);
+  }
+}
+
+function scheduleBot(io: Server, state: DdzState): void {
+  const gameId = state.gameId;
+  const active = state.status === "bidding" || state.status === "playing";
+  const seat = state.status === "bidding" ? state.bidSeat : state.turnSeat;
+  const p = active ? playerAtSeat(state, seat) : undefined;
+  if (!p?.bot) {
+    const existing = botTimers.get(gameId);
+    if (existing) {
+      clearTimeout(existing.timer);
+      botTimers.delete(gameId);
+    }
+    return;
+  }
+  const key = `${state.status}:${seat}:${state.status === "bidding" ? state.bidEndsAt : state.turnEndsAt}`;
+  if (botTimers.get(gameId)?.key === key) return;
+  const existing = botTimers.get(gameId);
+  if (existing) clearTimeout(existing.timer);
+  const base = state.status === "bidding" ? 800 : p.bot === "ai" ? 500 : 1000;
+  const delay = base + Math.floor(Math.random() * 1000);
+  const timer = setTimeout(() => {
+    botTimers.delete(gameId);
+    void mutateDdz(io, gameId, async (s) => {
+      await botActLocked(io, s);
+    }).catch((err) => console.error("[ddz] bot act failed", gameId, err));
+  }, delay);
+  botTimers.set(gameId, { timer, key });
+}
+
 export async function mutateDdz<T>(
   io: Server,
   gameId: string,
@@ -283,6 +342,7 @@ export async function mutateDdz<T>(
     if (!state) return { ok: false, error: "游戏不存在或已结束" };
     await tickLocked(io, state);
     const value = await fn(state);
+    scheduleBot(io, state);
     return { ok: true, value: value as T };
   });
 }
@@ -306,12 +366,40 @@ export async function handleJoin(
   });
 }
 
+// 用户在别的局有座位时, 自动离开旧局: lobby 让座, 牌局离线托管
+async function forceLeaveOtherGame(io: Server, otherGameId: string, uid: string): Promise<void> {
+  await mutateDdz(io, otherGameId, async (state) => {
+    const p = state.players.find((x) => x.userId === uid);
+    if (!p) return;
+    if (state.status === "lobby") {
+      if (p.seat !== null) p.seat = null;
+    } else if (state.status === "bidding" || state.status === "playing") {
+      p.online = false;
+      if (p.seat !== null) {
+        state.trustee[uid] = true;
+        if (state.status === "playing" && state.turnSeat === p.seat) {
+          await trusteePlayLocked(io, state);
+          return; // trusteePlayLocked 内部已保存+广播
+        }
+      }
+    } else {
+      return;
+    }
+    await saveDdzState(state);
+    broadcastState(io, state);
+  });
+}
+
 export async function handleTakeSeat(
   io: Server,
   gameId: string,
   uid: string,
   seat: unknown
 ): Promise<MutateResult<void>> {
+  const prev = await loadSeatedGame(uid);
+  if (prev && prev !== gameId) {
+    await forceLeaveOtherGame(io, prev, uid).catch((err) => console.error("[ddz] force leave failed", prev, err));
+  }
   return mutateDdz(io, gameId, async (state) => {
     if (state.status !== "lobby") throw new HandlerError("游戏已开始，只能旁观");
     if (typeof seat !== "number" || seat < 0 || seat > 2 || !Number.isInteger(seat)) throw new HandlerError("无效座位");
@@ -328,6 +416,7 @@ export async function handleTakeSeat(
     if (balance < MIN_SEAT_BALANCE) throw new HandlerError(`欢乐豆不足 ${MIN_SEAT_BALANCE}，无法入座`);
 
     me.seat = seat;
+    await saveSeatedGame(uid, gameId);
     await saveDdzState(state);
     broadcastState(io, state);
   });
@@ -339,6 +428,42 @@ export async function handleLeaveSeat(io: Server, gameId: string, uid: string): 
     const me = state.players.find((p) => p.userId === uid);
     if (!me || me.seat === null) return;
     me.seat = null;
+    await clearSeatedGame(uid, gameId);
+    await saveDdzState(state);
+    broadcastState(io, state);
+  });
+}
+
+export async function handleAddBot(io: Server, gameId: string, uid: string, seat: unknown, level: unknown): Promise<MutateResult<void>> {
+  return mutateDdz(io, gameId, async (state) => {
+    if (state.starterId !== uid) throw new HandlerError("只有发起人可以添加人机");
+    if (state.status !== "lobby") throw new HandlerError("游戏已开始");
+    if (typeof seat !== "number" || seat < 0 || seat > 2 || !Number.isInteger(seat)) throw new HandlerError("无效座位");
+    if (level !== "simple" && level !== "ai") throw new HandlerError("无效人机难度");
+    if (level === "ai" && !aiConfigured()) throw new HandlerError("AI 人机未配置模型，暂不可用");
+    if (playerAtSeat(state, seat)) throw new HandlerError("该座位已被占用");
+    const botCount = state.players.filter((p) => p.bot).length;
+    if (botCount >= MAX_BOTS) throw new HandlerError(`最多添加 ${MAX_BOTS} 个人机`);
+
+    const botUid = `bot:${seat}`;
+    const sameLevel = state.players.filter((p) => p.bot === level).length;
+    const name = `${level === "ai" ? "AI人机" : "简单人机"}${sameLevel + 1}`;
+    state.players.push({ userId: botUid, name, avatarUrl: null, online: true, seat, bot: level as BotLevel });
+    state.balances[botUid] = BOT_BALANCE;
+    await saveDdzState(state);
+    broadcastState(io, state);
+  });
+}
+
+export async function handleRemoveBot(io: Server, gameId: string, uid: string, seat: unknown): Promise<MutateResult<void>> {
+  return mutateDdz(io, gameId, async (state) => {
+    if (state.starterId !== uid) throw new HandlerError("只有发起人可以移除人机");
+    if (state.status !== "lobby") throw new HandlerError("游戏已开始");
+    if (typeof seat !== "number" || seat < 0 || seat > 2 || !Number.isInteger(seat)) throw new HandlerError("无效座位");
+    const target = playerAtSeat(state, seat);
+    if (!target?.bot) throw new HandlerError("该座位不是人机");
+    state.players = state.players.filter((p) => p.userId !== target.userId);
+    delete state.balances[target.userId];
     await saveDdzState(state);
     broadcastState(io, state);
   });
@@ -352,6 +477,7 @@ export async function handleStart(io: Server, gameId: string, uid: string): Prom
     if (seated.length !== 3 || seated.some((p) => !p.online)) {
       throw new HandlerError("需要 3 名玩家入座且在线");
     }
+    if (seated.every((p) => p.bot)) throw new HandlerError("至少需要 1 名真人玩家");
     state.status = "bidding";
     dealIntoState(state);
     if (!state.reportedPlaying) {
@@ -451,10 +577,16 @@ export async function handleDisconnect(io: Server, gameId: string, uid: string):
     if (!player || !player.online) return;
     player.online = false;
 
-    const anyOnline = state.players.some((p) => p.online);
+    const anyOnline = state.players.some((p) => p.online && !p.bot);
     if (state.status === "lobby") {
-      if (player.seat !== null) player.seat = null;
+      if (player.seat !== null) {
+        player.seat = null;
+        await clearSeatedGame(uid, gameId);
+      }
       if (!anyOnline) {
+        for (const p of state.players) {
+          if (p.seat !== null && !p.bot) await clearSeatedGame(p.userId, gameId);
+        }
         await deleteDdzState(gameId);
         void reportToMain({ gameId, status: "cancelled" });
         return;
@@ -465,6 +597,9 @@ export async function handleDisconnect(io: Server, gameId: string, uid: string):
         state.status = "finished";
         state.settle = null;
         state.winner = null;
+        for (const p of seatedPlayers(state)) {
+          if (!p.bot) await clearSeatedGame(p.userId, gameId);
+        }
         await saveDdzState(state);
         void reportToMain({ gameId, status: "cancelled" });
         return;
