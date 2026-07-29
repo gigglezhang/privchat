@@ -33,6 +33,7 @@ export async function POST(req: Request) {
       bidSeat: 0,
       bidActions: {},
       candidateSeat: null,
+      bidFinalSeat: null,
       bidEndsAt: 0,
       turnSeat: 0,
       lastHand: null,

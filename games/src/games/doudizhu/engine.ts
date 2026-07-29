@@ -65,6 +65,7 @@ function dealIntoState(state: DdzState) {
   state.playedHands = {};
   state.bidActions = {};
   state.candidateSeat = null;
+  state.bidFinalSeat = null;
   state.bidSeat = Math.floor(Math.random() * 3);
   state.bidEndsAt = Date.now() + BID_MS;
   state.lastHand = null;
@@ -101,6 +102,12 @@ function resolveBidLocked(io: Server, state: DdzState, action: BidAction): void 
     if (action === "grab") bumpMultiplier(state);
   }
 
+  // 最后一抢已决策, 直接定地主
+  if (state.bidFinalSeat != null) {
+    startPlayingLocked(io, state);
+    return;
+  }
+
   const acted = Object.keys(state.bidActions).length;
   if (acted >= 3) {
     if (state.candidateSeat === null) {
@@ -108,6 +115,16 @@ function resolveBidLocked(io: Server, state: DdzState, action: BidAction): void 
       dealIntoState(state);
       io.to(ddzRoom(state.gameId)).emit("ddz:action", { kind: "redeal" });
       for (const p of seatedPlayers(state)) emitHand(io, state, p.userId);
+      return;
+    }
+    // 有人抢过 → 叫地主的人还有最后一次抢的机会
+    const anyGrab = Object.values(state.bidActions).some((a) => a === "grab");
+    const callerEntry = Object.entries(state.bidActions).find(([, a]) => a === "call");
+    if (anyGrab && callerEntry) {
+      const callerSeat = Number(callerEntry[0]);
+      state.bidFinalSeat = callerSeat;
+      state.bidSeat = callerSeat;
+      state.bidEndsAt = Date.now() + BID_MS;
       return;
     }
     startPlayingLocked(io, state);
@@ -354,6 +371,7 @@ export async function handleBid(io: Server, gameId: string, uid: string, action:
     if (mySeat === null || mySeat !== state.bidSeat) throw new HandlerError("还没轮到你");
     if (action !== "call" && action !== "grab" && action !== "pass") throw new HandlerError("无效操作");
     if (state.candidateSeat === null && action === "grab") throw new HandlerError("还没有人叫地主");
+    if (state.bidFinalSeat != null && action === "call") throw new HandlerError("只能抢或不抢");
     resolveBidLocked(io, state, action);
     await saveDdzState(state);
     broadcastState(io, state);

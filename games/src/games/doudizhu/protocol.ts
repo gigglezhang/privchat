@@ -42,6 +42,7 @@ export type DdzState = {
   bidSeat: number; // 当前叫/抢的座位
   bidActions: Record<number, BidAction>; // seat -> action
   candidateSeat: number | null; // 当前地主候选
+  bidFinalSeat: number | null; // 非 null = 该座位正在进行最后一抢(第一轮有人叫且被抢后)
   bidEndsAt: number;
   // 出牌
   turnSeat: number;
