@@ -184,7 +184,11 @@ export default function ChatWindow({
     const prevHeight = el?.scrollHeight ?? 0;
     const data = await loadMessages(nextCursor, searchQ || undefined);
     if (data) {
-      setMessages((prev) => [...data.messages, ...prev]);
+      setMessages((prev) => {
+        const existing = new Set(prev.map((m) => m.id));
+        const older = data.messages.filter((m) => !existing.has(m.id));
+        return [...older, ...prev];
+      });
       setNextCursor(data.nextCursor);
       requestAnimationFrame(() => {
         if (el) el.scrollTop = el.scrollHeight - prevHeight;
