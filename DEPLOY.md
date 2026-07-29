@@ -119,7 +119,35 @@ docker compose -f docker-compose.intranet.yml up -d --scale app=4
 - **端口**：8000（应用入口）/ 5432 / 9000 / 9001；redis:6379 与 app:3000 仅容器网络内部可达。
 - **数据持久化**：named volumes `snapchat_pgdata`、`snapchat_miniodata`，重建容器数据不丢；redis 纯内存（adapter 总线 + presence + 游戏状态），重启自动恢复（进行中的游戏会丢失，聊天里的游戏卡片不受影响）。
 - **games 子应用**：`snapchat-games` 承载「你画我猜」等小游戏，经 nginx 同域 `/games/` 访问，单副本部署（游戏状态在内存锁 + Redis，广播走 redis-adapter）；`GAME_TICKET_SECRET` / `GAME_INTERNAL_SECRET` 必须与 app 一致，否则无法进入游戏或无法回传比分。
-- **升级**：在构建机重新跑 `build-offline-images.sh` → 拷进来 → 内网 `docker load` → `compose up -d`（会重建 migrate/app 容器，migrate 自动应用新迁移，数据保留）。
+- **升级**：日常迭代只变 app/games，用增量升级包（见下节「应用升级」），不用重打全量镜像包。
+
+## 5.1 应用升级（仅 app/games，日常迭代推荐）
+
+基础镜像（postgres/minio/redis/nginx）不变，每次只需打 app + games 的增量升级包。
+
+### 构建机
+
+```bash
+cd ~/snapchat
+./scripts/build-app-upgrade.sh
+```
+
+产物：`app-upgrade.zip`（或 `app-upgrade.tar.gz`），内含 `app.tar` / `games.tar` / `app-upgrade.sha256` + `scripts/intranet-upgrade.sh` + `config/`（compose/nginx/.env 模板，随包同步）。
+
+### 内网机
+
+把升级包拷到部署目录（如 `/opt/snapchat/`），解压后执行：
+
+```bash
+cd /opt/snapchat
+unzip app-upgrade.zip        # 无 unzip 时：python3 -m zipfile -e app-upgrade.zip .；tar.gz 则：tar -xzf app-upgrade.tar.gz
+bash scripts/intranet-upgrade.sh
+```
+
+脚本会：校验 sha256 → `docker load` 仅 app/games → 同步 `config/` 下配置（有变化先备份为 `*.bak.时间戳`，**`.env` 不动**）→ `compose up -d`（镜像变化自动只重建 migrate/app/games，migrate 重跑新迁移）→ 自动保持 app 原副本数 → HTTP 冒烟。
+postgres/minio/redis 不重建，数据保留；若 `nginx.conf` 有变化会自动重建 nginx 使其生效。
+
+> 首次升级前内网机上没有 `intranet-upgrade.sh`，先解压升级包即可获得该脚本（与现有 `intranet-deploy.sh` 互不干扰）。
 
 ## 6. 文件清单
 
@@ -127,6 +155,8 @@ docker compose -f docker-compose.intranet.yml up -d --scale app=4
 |---|---|
 | `docker-compose.intranet.yml` | 内网部署编排（`version: "2.4"` + `env_file`，兼容 compose v1/v2；app 无状态可多副本 `--scale`，redis/nginx/migrate 配套） |
 | `nginx.conf` | 多节点负载均衡：WebSocket Upgrade + Docker DNS 动态解析（扩容免 reload） |
-| `scripts/build-offline-images.sh` | 构建机：pull+build+save+sha256+打成单个压缩包（zip/tar.gz） |
-| `scripts/intranet-deploy.sh` | 内网机：自动识别 compose(v1/v2)+解压+校验+load+up+冒烟 |
+| `scripts/build-offline-images.sh` | 构建机：全量（首次部署用）pull+build+save+sha256+打成单个压缩包（zip/tar.gz） |
+| `scripts/intranet-deploy.sh` | 内网机：全量首次部署，自动识别 compose(v1/v2)+解压+校验+load+up+冒烟 |
+| `scripts/build-app-upgrade.sh` | 构建机：增量升级包（日常迭代用），只 build/save app+games，配置归入 config/ 随包同步 |
+| `scripts/intranet-upgrade.sh` | 内网机：增量升级，load app/games+配置备份同步+保持副本数+冒烟（.env 不动，数据保留） |
 | `.env.intranet.example` | 内网环境变量模板 |
