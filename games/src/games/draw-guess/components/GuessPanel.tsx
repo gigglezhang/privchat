@@ -10,6 +10,8 @@ import type { RefObject } from "react";
 import type { ChatItem } from "@/games/draw-guess/components/DrawGuessClient";
 import { cn } from "@/lib/cn";
 import { renderEmojis, emojiUrl } from "@/lib/emoji";
+import Avatar from "@/components/Avatar";
+import { profileUrl } from "@/lib/main-url";
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
@@ -66,13 +68,16 @@ export default function GuessPanel({
                 )}
               >
                 <span className="w-4 text-center text-xs text-zinc-500">{i + 1}</span>
-                <span
-                  className={cn(
-                    "h-1.5 w-1.5 shrink-0 rounded-full",
-                    p.online ? "bg-emerald-500" : "bg-zinc-600"
-                  )}
-                />
-                <span className="min-w-0 flex-1 truncate">
+                <div className="relative shrink-0">
+                  <Avatar name={p.name} avatarUrl={p.avatarUrl} size="xs" href={profileUrl(p.userId)} />
+                  <span
+                    className={cn(
+                      "absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full border border-zinc-900",
+                      p.online ? "bg-emerald-500" : "bg-zinc-600"
+                    )}
+                  />
+                </div>
+                <span className="min-w-0 flex-1 truncate" title={p.name}>
                   {p.name}
                   {p.userId === me.userId && <span className="text-zinc-500">（你）</span>}
                   {round?.drawerId === p.userId && state.status === "playing" && (

@@ -98,6 +98,7 @@ services:
       GAME_TICKET_SECRET: dev-game-ticket-secret
       GAME_INTERNAL_SECRET: dev-game-internal-secret
       MAIN_API_URL: http://app:3000
+      NEXT_PUBLIC_MAIN_URL: ${NEXT_PUBLIC_MAIN_URL:-}
     volumes:
       - ./games:/app
       - /app/node_modules

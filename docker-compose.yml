@@ -111,6 +111,7 @@ services:
       GAME_TICKET_SECRET: ${GAME_TICKET_SECRET:-dev-game-ticket-secret}
       GAME_INTERNAL_SECRET: ${GAME_INTERNAL_SECRET:-dev-game-internal-secret}
       MAIN_API_URL: http://app:3000
+      NEXT_PUBLIC_MAIN_URL: ${NEXT_PUBLIC_MAIN_URL:-}
     depends_on:
       redis:
         condition: service_healthy

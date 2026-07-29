@@ -3,6 +3,8 @@
 import { Trophy } from "lucide-react";
 import type { ClientState } from "@/games/draw-guess/protocol";
 import { cn } from "@/lib/cn";
+import Avatar from "@/components/Avatar";
+import { profileUrl } from "@/lib/main-url";
 
 const TITLE_STYLE: Record<string, string> = {
   painter: "bg-fuchsia-500/10 text-fuchsia-300",
@@ -64,7 +66,8 @@ export default function FinishedView({
               >
                 {i + 1}
               </span>
-              <span className="min-w-0 flex-1 truncate text-sm">
+              <Avatar name={p.name} avatarUrl={p.avatarUrl} size="sm" href={profileUrl(p.userId)} />
+              <span className="min-w-0 flex-1 truncate text-sm" title={p.name}>
                 {p.name}
                 {p.userId === me.userId && <span className="text-zinc-500">（你）</span>}
               </span>

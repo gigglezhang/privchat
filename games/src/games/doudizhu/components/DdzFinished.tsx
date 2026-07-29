@@ -3,6 +3,8 @@
 import { Coins, Crown, Spade } from "lucide-react";
 import type { ClientState } from "@/games/doudizhu/protocol";
 import { cn } from "@/lib/cn";
+import Avatar from "@/components/Avatar";
+import { profileUrl } from "@/lib/main-url";
 
 export default function DdzFinished({
   state,
@@ -46,7 +48,8 @@ export default function DdzFinished({
                     ) : (
                       <span className="w-4 shrink-0" />
                     )}
-                    <span className="min-w-0 flex-1 truncate text-sm">
+                    <Avatar name={seat?.name ?? "玩家"} avatarUrl={seat?.avatarUrl} size="sm" href={profileUrl(a.uid)} />
+                    <span className="min-w-0 flex-1 truncate text-sm" title={seat?.name}>
                       {seat?.name ?? "玩家"}
                       {a.uid === me.userId && <span className="text-zinc-500">（你）</span>}
                     </span>

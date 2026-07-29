@@ -36,7 +36,8 @@ export default function PlayingCard({
         red ? "text-red-600" : "text-zinc-900",
         raised && "-translate-y-4",
         selected && "ring-2 ring-brand-to",
-        onClick && "cursor-pointer hover:-translate-y-1",
+        onClick && "cursor-pointer",
+        onClick && !raised && "hover:-translate-y-1",
         !onClick && "cursor-default"
       )}
     >

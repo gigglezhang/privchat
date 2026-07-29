@@ -6,6 +6,8 @@ import { Crown, Loader2, Play, Spade, Users, Coins, HeartHandshake } from "lucid
 import type { Socket } from "socket.io-client";
 import type { ClientState } from "@/games/doudizhu/protocol";
 import { cn } from "@/lib/cn";
+import Avatar from "@/components/Avatar";
+import { profileUrl } from "@/lib/main-url";
 
 export default function DdzLobby({
   state,
@@ -80,8 +82,16 @@ export default function DdzLobby({
             >
               {seat ? (
                 <>
-                  <span className={cn("h-2 w-2 rounded-full", seat.online ? "bg-emerald-500" : "bg-zinc-600")} />
-                  <span className="max-w-full truncate text-sm font-medium">
+                  <div className="relative">
+                    <Avatar name={seat.name} avatarUrl={seat.avatarUrl} size="md" href={profileUrl(seat.userId)} />
+                    <span
+                      className={cn(
+                        "absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-zinc-800",
+                        seat.online ? "bg-emerald-500" : "bg-zinc-600"
+                      )}
+                    />
+                  </div>
+                  <span className="max-w-full truncate text-sm font-medium" title={seat.name}>
                     {seat.name}
                     {seat.userId === me.userId && <span className="text-zinc-500">（你）</span>}
                   </span>
@@ -114,7 +124,20 @@ export default function DdzLobby({
         {state.spectators.length > 0 && (
           <div className="mb-4 flex items-center gap-2 text-xs text-zinc-500">
             <Users className="h-3.5 w-3.5" />
-            旁观：{state.spectators.map((s) => s.name).join("、")}
+            旁观：
+            {state.spectators.map((s) => (
+              <a
+                key={s.userId}
+                href={profileUrl(s.userId)}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1 rounded-full bg-zinc-800/60 py-0.5 pl-0.5 pr-2 transition-opacity hover:opacity-80"
+                title={`查看 ${s.name} 的资料`}
+              >
+                <Avatar name={s.name} avatarUrl={s.avatarUrl} size="xs" className="h-4 w-4 text-[8px]" />
+                {s.name}
+              </a>
+            ))}
           </div>
         )}
 
