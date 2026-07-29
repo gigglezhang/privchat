@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, MessageSquare, UserPlus, Loader2, Check, Clock, Pencil, X } from "lucide-react";
 import Avatar from "@/components/Avatar";
 import { getSocket, useSocketEvent } from "@/lib/socket";
+import { usePresence } from "@/lib/presence";
 import { invalidateProfileCache } from "@/components/UserHoverCard";
 import type { UserProfileWithRelation } from "@/lib/types";
 import { displayName } from "@/lib/types";
@@ -31,7 +32,7 @@ export default function PublicProfileClient({
   const [user, setUser] = useState<UserProfileWithRelation | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [online, setOnline] = useState<Set<string>>(new Set());
+  const online = usePresence();
   const [editingRemark, setEditingRemark] = useState(false);
   const [remarkDraft, setRemarkDraft] = useState("");
   const [savingRemark, setSavingRemark] = useState(false);
@@ -54,15 +55,6 @@ export default function PublicProfileClient({
     return () => clearTimeout(t);
   }, [load]);
 
-  useSocketEvent("presence:list", (ids: string[]) => setOnline(new Set(ids)));
-  useSocketEvent("presence:update", ({ userId: uid, online: on }: { userId: string; online: boolean }) => {
-    setOnline((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(uid);
-      else next.delete(uid);
-      return next;
-    });
-  });
   useSocketEvent("friend:accepted", () => void load());
 
   async function saveRemark() {

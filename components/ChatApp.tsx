@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MessageSquarePlus, MessagesSquare, Users, Search, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { getSocket, useSocketEvent } from "@/lib/socket";
+import { usePresence } from "@/lib/presence";
 import { useDarkMode } from "@/lib/useDarkMode";
 import { ensureNotifyPermission, notifyMessage, playNotifySound } from "@/lib/notify";
 import type { ConversationDTO, MessageDTO, UserLite } from "@/lib/types";
@@ -37,7 +38,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
   const [conversations, setConversations] = useState<ConversationDTO[]>([]);
   const [convsLoaded, setConvsLoaded] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [online, setOnline] = useState<Set<string>>(new Set());
+  const online = usePresence();
   const [showNewChat, setShowNewChat] = useState(false);
   const [showFriendRequests, setShowFriendRequests] = useState(false);
   const [showFavorites, setShowFavorites] = useState(false);
@@ -159,16 +160,6 @@ export default function ChatApp({ me }: { me: UserLite }) {
 
   useSocketEvent("group:invite:resolved", () => {
     void refresh();
-  });
-
-  useSocketEvent("presence:list", (ids: string[]) => setOnline(new Set(ids)));
-  useSocketEvent("presence:update", ({ userId, online: on }: { userId: string; online: boolean }) => {
-    setOnline((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(userId);
-      else next.delete(userId);
-      return next;
-    });
   });
 
   useSocketEvent("message:new", (msg: MessageDTO) => {

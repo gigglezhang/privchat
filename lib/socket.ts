@@ -2,12 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import { io, type Socket } from "socket.io-client";
+import { wirePresence } from "@/lib/presence";
 
 let socket: Socket | null = null;
 
 export function getSocket(): Socket {
   if (!socket) {
     socket = io({ path: "/api/socket", transports: ["websocket"] });
+    wirePresence(socket);
   }
   return socket;
 }
