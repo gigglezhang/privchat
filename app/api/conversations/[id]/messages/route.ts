@@ -51,10 +51,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const hasMore = messages.length > PAGE_SIZE;
   const page = hasMore ? messages.slice(0, PAGE_SIZE) : messages;
-  const oldestId = page[page.length - 1].id;
+  const oldestId = hasMore ? page[page.length - 1].id : null;
 
   return NextResponse.json({
     messages: page.reverse(),
-    nextCursor: hasMore ? oldestId : null,
+    nextCursor: oldestId,
   });
 }
