@@ -40,6 +40,7 @@ export async function POST(req: Request) {
       passCount: 0,
       turnEndsAt: 0,
       lastActions: {},
+      history: [],
       trustee: {},
       redealCount: 0,
       settle: null,

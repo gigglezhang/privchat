@@ -144,7 +144,7 @@ export default function DdzTable({
   useEffect(() => {
     setSelected([]);
     setError(null);
-  }, [state.turnSeat, state.status, state.bidSeat]);
+  }, [state.status, state.bidSeat]);
 
   useEffect(() => {
     if (myTurn && remainPlay !== null && remainPlay <= 5 && remainPlay > 0) {

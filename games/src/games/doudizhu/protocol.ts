@@ -59,6 +59,7 @@ export type DdzState = {
   passCount: number;
   turnEndsAt: number;
   lastActions: Record<number, SeatAction>;
+  history: { seat: number; action: "play" | "pass"; cards?: Card[]; type?: HandTypeName }[];
   trustee: Record<string, boolean>;
   redealCount: number;
   settle: SettleInfo | null;

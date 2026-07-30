@@ -76,6 +76,7 @@ function dealIntoState(state: DdzState) {
   state.lastHand = null;
   state.passCount = 0;
   state.lastActions = {};
+  state.history = [];
   state.settle = null;
   state.winner = null;
 }
@@ -221,6 +222,7 @@ async function applyPlayLocked(io: Server, state: DdzState, seat: number, cards:
   if (cards === null) {
     state.lastActions[seat] = { kind: "pass" };
     state.passCount += 1;
+    state.history.push({ seat, action: "pass" });
     io.to(ddzRoom(state.gameId)).emit("ddz:action", { kind: "pass", seat });
   } else {
     const hand = analyze(cards);
@@ -230,6 +232,7 @@ async function applyPlayLocked(io: Server, state: DdzState, seat: number, cards:
     state.lastHand = { ...hand, seat };
     state.passCount = 0;
     state.lastActions[seat] = { kind: "play", cards: sortCards(cards), type: hand.type };
+    state.history.push({ seat, action: "play", cards: sortCards(cards), type: hand.type });
     if (hand.type === "bomb" || hand.type === "rocket") {
       state.bombs += 1;
       bumpMultiplier(state);
