@@ -1,12 +1,12 @@
 ---
-name: snapchat-dev-env
+name: privchat-dev-env
 description: 启动/排障本项目的开发环境：docker compose 起 PostgreSQL+MinIO、pnpm dev、prisma migrate、测试账号、国内镜像配置、pnpm approve-builds 等常见坑。当用户提到启动、环境、docker、迁移、dev server、安装依赖、镜像源时使用。
 ---
 
-# SnapChat 开发环境
+# PrivChat 开发环境
 
 ## 技术栈
-Next.js 16 (App Router) + TypeScript + Tailwind 4 + Prisma 6 + PostgreSQL 16 + Socket.io 4（自定义 server，Redis adapter 多节点）+ Redis 7（adapter 总线 + presence）+ Auth.js v5 (next-auth@beta) + MinIO (S3) + Tauri 2。另含 `games/` 小游戏子应用（独立 Next+Socket.io，见 snapchat-games skill）。
+Next.js 16 (App Router) + TypeScript + Tailwind 4 + Prisma 6 + PostgreSQL 16 + Socket.io 4（自定义 server，Redis adapter 多节点）+ Redis 7（adapter 总线 + presence）+ Auth.js v5 (next-auth@beta) + MinIO (S3) + Tauri 2。另含 `games/` 小游戏子应用（独立 Next+Socket.io，见 privchat-games skill）。
 
 ## 启动步骤（顺序执行）
 ```bash

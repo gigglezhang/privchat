@@ -1,9 +1,9 @@
 ---
-name: snapchat-data-api
+name: privchat-data-api
 description: Prisma 数据模型语义、migration 流程、REST API route 开发模板（auth 校验 + zod + 成员守卫 + cursor 分页）。当用户提到 prisma、schema、migration、数据库、新表、新字段、API、route、分页时使用。
 ---
 
-# SnapChat 数据层与 API
+# PrivChat 数据层与 API
 
 ## 数据模型（prisma/schema.prisma）
 - **User**：email 唯一、passwordHash、avatarUrl、lastSeenAt（离线时由 socket disconnect 更新）。

@@ -1,9 +1,9 @@
 ---
-name: snapchat-verify
+name: privchat-verify
 description: 功能改完后的验证清单：tsc/lint/build 三连、curl 登录与 API 冒烟、双账号 socket 实测、手工 UI 验收点。当用户提到验证、测试、检查、验收、跑一下、确保没坏时使用。
 ---
 
-# SnapChat 验证清单
+# PrivChat 验证清单
 
 每次完成一个功能后按顺序执行：
 
@@ -18,7 +18,7 @@ lint 只有 warning 可接受，error 必须清零。
 docker compose ps                          # postgres healthy / minio up
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3000/login   # 200
 ```
-dev server 通常是常驻的（后台 `pnpm dev`，日志 /tmp/snapchat-dev.log）；改过 `server/index.ts` 后 tsx watch 会自动重启，等日志出现 `Ready on http://localhost:3000` 再测。
+dev server 通常是常驻的（后台 `pnpm dev`，日志 /tmp/privchat-dev.log）；改过 `server/index.ts` 后 tsx watch 会自动重启，等日志出现 `Ready on http://localhost:3000` 再测。
 
 ## 3. curl 登录与 API 冒烟
 ```bash
@@ -31,7 +31,7 @@ curl -s -b /tmp/c.txt http://localhost:3000/api/conversations  # 会话列表 JS
 注意：必须同一个 cookie jar 文件带 csrf cookie 去 POST，否则 401。
 
 ## 4. 双账号 socket 实测
-用 snapchat-realtime skill 里的测试脚本模板：alice/bob 各连一个 socket，验证：
+用 privchat-realtime skill 里的测试脚本模板：alice/bob 各连一个 socket，验证：
 - A 发 B 收（含 A 自己的回显）
 - typing / recall / read 事件双向可达
 - ack 返回持久化后的 message

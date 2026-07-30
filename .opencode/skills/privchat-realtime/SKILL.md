@@ -1,9 +1,9 @@
 ---
-name: snapchat-realtime
+name: privchat-realtime
 description: 新增/修改 Socket.io 实时功能的标准流程：server/index.ts 事件 handler 模式（成员校验→写库→广播→ack）、客户端 useSocketEvent 用法、事件与房间命名约定、端到端 socket 测试脚本模板。当用户提到 socket、事件、实时、新消息类型、已读、撤回、在线状态、输入中时使用。
 ---
 
-# SnapChat 实时层开发
+# PrivChat 实时层开发
 
 ## 架构
 - `server/index.ts`：Next.js + Socket.io 同端口（path `/api/socket`）。握手时用 `next-auth/jwt` 的 `decode` 校验 `authjs.session-token` cookie，`socket.data.userId` 即用户身份。

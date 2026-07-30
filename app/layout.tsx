@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SnapChat",
+  title: "PrivChat",
   description: "团队聊天与工作协作",
 };
 

@@ -1,9 +1,9 @@
 ---
-name: snapchat-style
+name: privchat-style
 description: 项目设计系统与样式规范：暗色模式（class 切换 + useDarkMode）、渐变主色、lucide 图标、Avatar/Lightbox 共享组件、按钮/输入框/对话框/气泡标准样式、动画约定。当用户提到样式、配色、暗色、主题、图标、按钮、对话框、动画、新 UI 组件时使用。
 ---
 
-# SnapChat 设计系统
+# PrivChat 设计系统
 
 新写任何 UI 必须遵守本规范，保持视觉统一。Tailwind 4 + `cn()`（lib/utils.ts）。
 

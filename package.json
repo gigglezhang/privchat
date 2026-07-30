@@ -1,7 +1,12 @@
 {
-  "name": "snapchat",
+  "name": "privchat",
   "version": "0.1.0",
-  "private": true,
+  "description": "Self-hosted instant messaging app with built-in chat mini-games",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gigglezhang/privchat.git"
+  },
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "build": "next build",

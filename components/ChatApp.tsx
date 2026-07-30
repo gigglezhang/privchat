@@ -125,7 +125,7 @@ export default function ChatApp({ me }: { me: UserLite }) {
 
   useEffect(() => {
     const total = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
-    document.title = total > 0 ? `(${total > 99 ? "99+" : total}) SnapChat` : "SnapChat";
+    document.title = total > 0 ? `(${total > 99 ? "99+" : total}) PrivChat` : "PrivChat";
   }, [conversations]);
 
   useSocketEvent("friend:request:new", () => {

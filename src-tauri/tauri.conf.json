@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "SnapChat",
+  "productName": "PrivChat",
   "version": "0.1.0",
-  "identifier": "com.snapchat.app",
+  "identifier": "com.privchat.app",
   "build": {
     "frontendDist": "http://localhost:3000",
     "devUrl": "http://localhost:3000"
@@ -10,7 +10,7 @@
   "app": {
     "windows": [
       {
-        "title": "SnapChat",
+        "title": "PrivChat",
         "width": 1100,
         "height": 720,
         "minWidth": 800,

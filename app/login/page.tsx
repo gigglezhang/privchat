@@ -36,7 +36,7 @@ export default function LoginPage() {
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-from to-brand-to shadow-lg">
             <MessageSquare className="h-7 w-7 text-white" />
           </div>
-          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">SnapChat</h1>
+          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">PrivChat</h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">欢迎回来</p>
         </div>
         {error && <p className="text-sm text-red-500 text-center">{error}</p>}

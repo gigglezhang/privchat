@@ -1,9 +1,9 @@
 ---
-name: snapchat-ui
+name: privchat-ui
 description: 前端组件结构与样式约定：ChatApp/ChatWindow/MessageBubble/MessageInput 职责划分、Tailwind + cn()、lib/types.ts 共享类型、中文文案、浮层 createPortal 渲染约定、ESLint 常见错误规避。当用户提到组件、UI、样式、新页面、前端、气泡、输入框、弹窗、浮层时使用。
 ---
 
-# SnapChat 前端约定
+# PrivChat 前端约定
 
 ## 组件结构（components/）
 - **ChatApp.tsx**（"use client"，顶层）：会话列表状态、在线状态 Set、socket 全局事件（message:new 更新列表/未读数、presence、recalled 同步列表预览）。布局 = 左侧 320px 会话栏 + 右侧聊天区。持有 activeId，选中时清零该会话 unreadCount。
@@ -15,7 +15,7 @@ description: 前端组件结构与样式约定：ChatApp/ChatWindow/MessageBubbl
 
 ## 样式
 - Tailwind 4，工具函数 `cn()`（`lib/utils.ts`，clsx + tailwind-merge）。
-- **具体配色/暗色/图标/控件/动画规范见 snapchat-style skill**，写 UI 前先加载它。
+- **具体配色/暗色/图标/控件/动画规范见 privchat-style skill**，写 UI 前先加载它。
 - 图标一律 lucide-react；字母头像用 components/Avatar.tsx；图片预览用 components/Lightbox.tsx。
 - 每个组件必须同时写亮/暗两套类（`dark:` 变体，class 模式）。
 - 消息容器最大宽度 `max-w-[65%]`；滚动容器 `flex-1 overflow-y-auto`。

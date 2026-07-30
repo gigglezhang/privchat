@@ -1,9 +1,9 @@
 ---
-name: snapchat-games
+name: privchat-games
 description: games/ 小游戏子应用全栈知识：独立部署架构、双游戏模块化目录、主站 ticket 鉴权流、内部回传 API、欢乐豆体系、游戏引擎（状态机/锁/惰性 tick/托管）、画布笔画协议、E2E 测试模板、pnpm workspace 等常见坑。当用户提到游戏、games、你画我猜、画猜、斗地主、欢乐豆、低保、ticket、子应用、回合、画板、猜词、出牌、叫地主时使用。
 ---
 
-# SnapChat 小游戏子应用（games/）
+# PrivChat 小游戏子应用（games/）
 
 ## 架构决策
 - games/ 是**独立部署的 Next.js + Socket.io 子应用**：独立 package.json/pnpm-lock/Dockerfile/端口 3100，不进根 pnpm workspace（有自带 `games/pnpm-workspace.yaml`）。
