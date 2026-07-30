@@ -3,6 +3,7 @@ import { z } from "zod";
 import { verifyGameToken, issueGameSession } from "@/lib/ticket";
 import { createState } from "@/games/draw-guess/store";
 import { createDdzState } from "@/games/doudizhu/store";
+import { createSpyState } from "@/games/spy/store";
 
 const schema = z.object({ ticket: z.string().min(10) });
 
@@ -45,6 +46,30 @@ export async function POST(req: Request) {
       redealCount: 0,
       settle: null,
       winner: null,
+      reportedPlaying: false,
+    });
+  } else if (ticket.gameType === "spy") {
+    await createSpyState({
+      gameId: ticket.gameId,
+      conversationId: ticket.cid,
+      starterId: ticket.sid,
+      status: "lobby",
+      config: { undercoverCount: 1, hasBlank: false },
+      players: [],
+      words: null,
+      round: 0,
+      phase: null,
+      turnSeat: 0,
+      describes: {},
+      votes: {},
+      phaseEndsAt: 0,
+      eliminatedSeat: null,
+      pendingGuessSeat: null,
+      tieStreak: 0,
+      trustee: {},
+      history: [],
+      winner: null,
+      settle: null,
       reportedPlaying: false,
     });
   } else {

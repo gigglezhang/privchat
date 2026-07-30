@@ -7,7 +7,7 @@ import type { GameCardContent } from "@/lib/types";
 
 const createSchema = z.object({
   conversationId: z.string().min(1),
-  gameType: z.enum(["draw-guess", "doudizhu"]),
+  gameType: z.enum(["draw-guess", "doudizhu", "spy"]),
 });
 
 const messageInclude = {

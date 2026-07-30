@@ -53,6 +53,6 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   });
 
   const base = (process.env.NEXT_PUBLIC_GAMES_URL ?? "/games").replace(/\/$/, "");
-  const path = card.gameType === "doudizhu" ? "/doudizhu" : "/draw-guess";
+  const path = card.gameType === "doudizhu" ? "/doudizhu" : card.gameType === "spy" ? "/spy" : "/draw-guess";
   return NextResponse.json({ url: `${base}${path}?ticket=${encodeURIComponent(ticket)}` });
 }

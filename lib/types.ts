@@ -73,11 +73,12 @@ export type GamePlayerScore = {
   score: number;
 };
 
-export type GameType = "draw-guess" | "doudizhu";
+export type GameType = "draw-guess" | "doudizhu" | "spy";
 
 export const GAME_TYPE_NAMES: Record<GameType, string> = {
   "draw-guess": "你画我猜",
   doudizhu: "斗地主",
+  spy: "谁是卧底",
 };
 
 export type GameCardContent = {

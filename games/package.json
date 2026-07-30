@@ -6,7 +6,8 @@
     "dev": "tsx watch server.ts",
     "build": "next build",
     "start": "NODE_ENV=production tsx server.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e:spy": "tsx scripts/spy-e2e.ts"
   },
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",

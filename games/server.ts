@@ -38,6 +38,25 @@ import {
 } from "./src/games/doudizhu/engine";
 import { loadDdzState } from "./src/games/doudizhu/store";
 import { sanitize as ddzSanitize } from "./src/games/doudizhu/protocol";
+import {
+  spyRoom,
+  handleJoin as spyJoin,
+  handleTakeSeat as spyTakeSeat,
+  handleLeaveSeat as spyLeaveSeat,
+  handleAddBot as spyAddBot,
+  handleRemoveBot as spyRemoveBot,
+  handleStart as spyStart,
+  handleConfig as spyConfig,
+  handleDescribe as spyDescribe,
+  handleVote as spyVote,
+  handleGuess as spyGuess,
+  handleTrustee as spyTrustee,
+  handleDisconnect as spyDisconnect,
+  handlePing as spyPing,
+  HandlerError as SpyHandlerError,
+} from "./src/games/spy/engine";
+import { loadSpyState } from "./src/games/spy/store";
+import { sanitize as spySanitize } from "./src/games/spy/protocol";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = parseInt(process.env.PORT ?? "3100", 10);
@@ -310,9 +329,151 @@ app.prepare().then(() => {
       } catch {}
     });
 
+    const isSpy = () => player.gameType === "spy";
+    const spyErr = (err: unknown, fallback: string) => (err instanceof SpyHandlerError ? err.message : fallback);
+
+    socket.on("spy:join", async (_payload, ack) => {
+      try {
+        if (!isSpy()) return ack?.({ error: "游戏类型不匹配" });
+        const result = await spyJoin(io, gameId, { uid: player.uid, name: player.name, avatarUrl: player.avatarUrl });
+        if (!result.ok) return ack?.({ error: result.error });
+        socket.join(spyRoom(gameId));
+        const state = await loadSpyState(gameId);
+        if (!state) return ack?.({ error: "游戏不存在或已结束" });
+        ack?.({
+          state: spySanitize(state),
+          word: result.value?.word ?? null,
+          me: { userId: player.uid, name: player.name },
+        });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "加入失败") });
+      }
+    });
+
+    socket.on("spy:take-seat", async (payload, ack) => {
+      try {
+        const result = await spyTakeSeat(io, gameId, player.uid, payload?.seat);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "入座失败") });
+      }
+    });
+
+    socket.on("spy:leave-seat", async (_payload, ack) => {
+      try {
+        const result = await spyLeaveSeat(io, gameId, player.uid);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "操作失败") });
+      }
+    });
+
+    socket.on("spy:add-bot", async (payload, ack) => {
+      try {
+        const result = await spyAddBot(io, gameId, player.uid, payload?.seat, payload?.level);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "添加人机失败") });
+      }
+    });
+
+    socket.on("spy:remove-bot", async (payload, ack) => {
+      try {
+        const result = await spyRemoveBot(io, gameId, player.uid, payload?.seat);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "移除人机失败") });
+      }
+    });
+
+    socket.on("spy:start", async (_payload, ack) => {
+      try {
+        const result = await spyStart(io, gameId, player.uid);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "开始失败") });
+      }
+    });
+
+    socket.on("spy:config", async (payload, ack) => {
+      try {
+        const result = await spyConfig(io, gameId, player.uid, payload?.config);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "配置失败") });
+      }
+    });
+
+    socket.on("spy:describe", async (payload, ack) => {
+      try {
+        const result = await spyDescribe(io, gameId, player.uid, payload?.text);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "发言失败") });
+      }
+    });
+
+    socket.on("spy:vote", async (payload, ack) => {
+      try {
+        const result = await spyVote(io, gameId, player.uid, payload?.target);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "投票失败") });
+      }
+    });
+
+    socket.on("spy:guess", async (payload, ack) => {
+      try {
+        const result = await spyGuess(io, gameId, player.uid, payload?.word);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "猜词失败") });
+      }
+    });
+
+    socket.on("spy:trustee", async (payload, ack) => {
+      try {
+        const result = await spyTrustee(io, gameId, player.uid, payload?.on);
+        if (!result.ok) return ack?.({ error: result.error });
+        ack?.({ ok: true });
+      } catch (err) {
+        ack?.({ error: spyErr(err, "操作失败") });
+      }
+    });
+
+    socket.on("spy:react", (payload) => {
+      try {
+        const emoji = payload?.emoji;
+        if (typeof emoji !== "string") return;
+        const codepoints = [...emoji];
+        if (codepoints.length < 1 || codepoints.length > 8) return;
+        if (/[\x00-\x1f\s]/.test(emoji)) return;
+        const now = Date.now();
+        if (now - lastReactAt < 800) return;
+        lastReactAt = now;
+        io.to(spyRoom(gameId)).emit("spy:react", { uid: player.uid, name: player.name, emoji });
+      } catch {}
+    });
+
+    socket.on("spy:ping", async () => {
+      try {
+        if (isSpy()) await spyPing(io, gameId);
+      } catch {}
+    });
+
     socket.on("disconnect", () => {
       void handleDisconnect(io, gameId, player.uid).catch(() => {});
       if (isDdz()) void ddzDisconnect(io, gameId, player.uid).catch(() => {});
+      if (isSpy()) void spyDisconnect(io, gameId, player.uid).catch(() => {});
     });
   });
 
