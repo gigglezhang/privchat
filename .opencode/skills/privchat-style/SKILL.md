@@ -26,6 +26,7 @@ description: 项目设计系统与样式规范：暗色模式（class 切换 + u
 - 切换方式：class 模式，globals.css 里有 `@custom-variant dark (&:where(.dark, .dark *))`，`dark:` 变体跟随 `<html class="dark">`。
 - 状态管理：`lib/useDarkMode.ts`（localStorage `theme` 键 + class 切换）；`app/layout.tsx` body 内有内联脚本防刷新闪白，不要删。
 - **每个新组件必须同时写亮暗两套类**。不允许只写亮色（会出现在暗色下白块）。检查项：背景、文字、边框、hover、占位符 `placeholder:text-zinc-400 dark:placeholder:text-zinc-500`。
+- **games/ 子应用例外**：games/ 不用这套 class 暗色，是独立双主题（`<html data-theme="office">` + `useTheme()` + CSS 变量 token，用于「老板键」伪装）。勿把主站 `dark:` 类套到 games/ 组件，见 privchat-games「老板键 / 伪装双主题系统」节。
 
 ## 3. 图标
 

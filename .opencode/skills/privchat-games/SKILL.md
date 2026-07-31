@@ -1,6 +1,6 @@
 ---
 name: privchat-games
-description: games/ 小游戏子应用全栈知识：独立部署架构、多游戏模块化目录、主站 ticket 鉴权流、内部回传 API、欢乐豆体系、游戏引擎（状态机/锁/惰性 tick/托管）、游戏 AI（LLM tool-call/视角隔离/降级）、机密信息分阶段脱敏、画布笔画协议、E2E 测试模板、pnpm workspace 等常见坑。当用户提到游戏、games、你画我猜、画猜、斗地主、谁是卧底、卧底、spy、白板、发言、投票、伪装、推理、AI人机、欢乐豆、低保、ticket、子应用、回合、画板、猜词、出牌、叫地主时使用。
+description: games/ 小游戏子应用全栈知识：独立部署架构、多游戏模块化目录、主站 ticket 鉴权流、内部回传 API、欢乐豆体系、游戏引擎（状态机/锁/惰性 tick/托管）、游戏 AI（LLM tool-call/视角隔离/降级）、机密信息分阶段脱敏、画布笔画协议、老板键伪装双主题（data-theme/OfficeChrome/术语文典）、E2E 测试模板、pnpm workspace 等常见坑。当用户提到游戏、games、你画我猜、画猜、斗地主、谁是卧底、卧底、spy、白板、发言、投票、伪装、老板键、摸鱼、换肤、主题、飞书、多维表格、OfficeChrome、推理、AI人机、欢乐豆、低保、ticket、子应用、回合、画板、猜词、出牌、叫地主时使用。
 ---
 
 # PrivChat 小游戏子应用（games/）
@@ -10,16 +10,16 @@ description: games/ 小游戏子应用全栈知识：独立部署架构、多游
 - 同域名接入：`next.config.ts` 设 `basePath: "/games"` + `turbopack.root`；nginx `location /games/` 用**变量式 proxy_pass 保留完整 URI（不剥前缀）**；socket path 固定 `/games/socket.io`。
 - **单副本约束**：游戏串行锁在进程内存（`src/lib/lock.ts` 的 `withGameLock`），多副本会并发错乱；扩容前需把锁挪 Redis（SET NX）。
 - 状态全在 Redis，每游戏独立 key 前缀（画猜 `game:{id}`，斗地主 `ddz:{id}`，谁是卧底 `spy:{id}`），主站 PostgreSQL 只留 `type:"game"` 消息卡片 JSON + 欢乐豆表。
-- 固定暗色主题（zinc 调色板 + `animate-fade-in-up/zoom-in/float-up`），与主站风格同源但独立 `globals.css`。
+- 双主题（游戏暗色 + 办公伪装「老板键」，见「老板键 / 伪装双主题系统」节），与主站风格同源但独立 `globals.css`；动画 `animate-fade-in-up/zoom-in/float-up`。
 
 ## 目录结构（多游戏模块化，2026-07 重构）
 ```
 games/src/
   app/            # 仅路由: draw-guess/ doudizhu/ spy/ page + api/auth/exchange + api/config
-  lib/            # 共享层: ticket/redis/socket/cn/sound/emoji/main-api/lock.ts/rooms.ts
+  lib/            # 共享层: ticket/redis/socket/cn/sound/emoji/main-api/lock.ts/rooms.ts/useTheme.ts
   games/
     draw-guess/   # engine.ts store.ts protocol.ts words.ts canvas-draw.ts + components/
-    doudizhu/     # cards.ts card-view.ts engine.ts protocol.ts store.ts beans.ts bot.ts ai-bot.ts + components/
+    doudizhu/     # cards.ts card-view.ts office.ts engine.ts protocol.ts store.ts beans.ts bot.ts ai-bot.ts + components/(含 OfficeHand.tsx)
     spy/          # engine.ts store.ts protocol.ts words.ts ai-bot.ts + components/   (谁是卧底)
 games/scripts/    # spy-e2e.ts 等正式 E2E 脚本（pnpm e2e:spy）
 ```
@@ -109,6 +109,36 @@ games/scripts/    # spy-e2e.ts 等正式 E2E 脚本（pnpm e2e:spy）
 - **resize 白屏坑**：`sizeTick` state 在 syncSize 时自增并加入重绘 effect 依赖。
 - 轮末回放：客户端在 `game:strokes-clear` 快照 strokes 到 `lastRoundStrokes`，`ReplayCanvas` 匀速重放。
 
+## 老板键 / 伪装双主题系统（office 主题，2026-07 新增）
+
+games/ 双主题：默认游戏暗色 + 「办公伪装」（飞书多维表格风）。切换只改 UI，不碰玩法逻辑。
+
+**切换机制**
+- 单一事实源 = `<html data-theme="office">`；localStorage key `game-theme`；`app/layout.tsx` 有防闪内联脚本（勿删）。
+- `lib/useTheme.ts`：`useTheme()` 用 `useSyncExternalStore` + MutationObserver 监听 data-theme，跨组件自动同步；`toggleTheme()`/`isOfficeTheme()`。
+- `components/ThemeToggle.tsx`：全局悬浮按钮 + 反引号 `` ` `` 快捷键（跳过 INPUT/TEXTAREA/contentEditable 防猜词误触），layout 挂载一次。
+- 组件内 `const office = useTheme() === "office"` 取主题；**office 分支一律纯新增**（`office ? a : b` / `{office && ...}`），game 模式分支冻结不改。
+
+**Tailwind v4 运行时换肤铁律**
+- 主题色全部走 CSS 变量 + `@theme inline` 里 `var()` 引用（如 `.bg-app{background:var(--app)}`）——这样工具类才会随 data-theme 运行时切换。**直接写字面色值不会切换。**
+- token 清单：`--app --surface --surface-2 --surface-3 --line --line-strong --t1..t4 --brand --brand-strong --brand-soft --brand-text --grad-from --grad-to --danger --success --gold --info --glow --scrollbar --font-ui`；常用工具类 `bg-app bg-surface border-line text-t1..t4 text-brand bg-brand-soft shadow-glow(-lg)`。
+- 办公调色板：brand `#3370ff`（飞书蓝，hover `#245bdb`）、app `#f5f6f7`、surface `#fff`、文字 `#1f2329/#51565d/#646a73/#8f959e`、字体 `Segoe UI/PingFang SC/Microsoft YaHei`。
+
+**办公外壳 OfficeChrome.tsx**
+- 假飞书外壳（标题栏/工具条/状态栏），三变体：`board`（画猜→白板）、`sheet`（斗地主→多维表格，状态栏显示 `求和:`）、`vote`（卧底→会议表决）；**game 模式直接返回 children 不渲染**。
+- **h-screen 塌缩坑（已修）**：globals.css 有 `[data-theme=office] .h-screen{height:100%}`（让壳内游戏视图填满外壳），但会同时打到外壳自己的 `h-screen` → body 高度 auto 时整体塌缩。**外壳根节点用独立类 `.office-shell{height:100dvh}`，不要用 `h-screen`**；配合 `[data-theme=office] html,body{height:100%}` 补全高度链。
+- 内容包装层 `flex-1 min-h-0 overflow-y-auto`：超高内容壳内滚动，假状态栏钉底。
+
+**内容级伪装三件套（深度伪装）**
+1. **术语文典**：`doudizhu/office.ts` 出 `ddzTerms/ddzLobbyTerms/ddzFinTerms(office)` 返回两套词典（叫地主→认领负责人、出牌→提交审批、欢乐豆→预算¥、炸弹→批量导入、王炸→全量同步…），组件按 office 选，**不要散写三元**。**铁律：新增游戏文案必须走词典**，禁止硬编码游戏词（否则办公态泄漏）。
+2. **编码伪装**：牌面→金额（3→¥3,000 … K→¥13,000、A→¥14,000、2→¥15,000，小王/大王→¥98,000/¥99,000）+ 类目（♠♥♣♦→A/B/C/D，红桃方块红色），见 `officeAmount/officeCategory/officeCategoryRed`；牌型别名表 `OFFICE_HAND_TYPE`（单张→单项、对子→成对、炸弹→批量、王炸→全量、顺子→连续…），`handTypeLabel(type, office)` 选。
+3. **结构伪装**：手牌办公态不用扇形 `PlayingCard`，用 `OfficeHand.tsx` 转置台账（记录/类目/金额/状态 四行字段左列，每牌一列，点整列勾选 ☑）；`PlayingCard` office 分支退化为 `B·¥13,000` 数据 chip（出牌区/底牌用）。
+- 图标伪装：办公态 `Spade`→`FileSpreadsheet`、地主王冠→「负责人」徽章、人机→助手。
+
+**硬编码白名单（两主题原样，勿伪装）**：`Avatar` 彩色渐变头像、`PlayingCard` game 模式白卡面（red-600/zinc-900）、`DrawCanvas` COLORS 调色板（gameplay 关键）。
+
+**换肤验证**：`pnpm typecheck && pnpm build` 后 grep 产物 CSS 确认 `[data-theme=office]` 作用域规则与 `.office-shell` 存在；反引号切主题手工过三个游戏 lobby/牌桌/结算页。
+
 ## E2E 测试模板要点（/tmp 一次性脚本；正式脚本入仓见节末）
 - 依赖解析：`createRequire(主站或 games 的 package.json)` 拿 `socket.io-client`/`@prisma/client`；脚本用 `.mts` 后缀（顶层 await）。
 - 主站登录：GET `/api/auth/csrf` → POST `/api/auth/callback/credentials`（**同一 cookie jar**，redirect:manual）→ session cookie。
@@ -127,8 +157,9 @@ games/scripts/    # spy-e2e.ts 等正式 E2E 脚本（pnpm e2e:spy）
 4. 本地联调必须**主站 :3000 与 games :3100 同时跑**（exchange 只换 cookie，回传/余额都调主站 API）。
 5. dev server 跑着时 `next build` 会覆盖 `.next`，build 后 dev 异常就重启。
 6. **满屏弹性滚动布局**（游戏主界面"头尾固定、中间撑满屏幕才滚动"）：容器 `h-screen overflow-hidden`，卡片 `flex flex-1 min-h-0 flex-col`，滚动区 `flex-1 min-h-0 overflow-y-auto`，其余固定块一律 `shrink-0`。**`min-h-0` 必不可少**——flex item 默认 `min-height:auto` 会被内容撑破容器导致 overflow 滚动失效（spy 发言区从 max-h-48 定高改为此布局）。
+7. **games 双主题（老板键）**：主题色必须走 `@theme inline` + `var()` 才运行时切换（写字面不切）；OfficeChrome 外壳根节点用 `.office-shell` 不用 `h-screen`（会被覆盖成 100% 塌缩）；新游戏文案走 `office.ts` 词典。详见「老板键 / 伪装双主题系统」节。
 
 ## 关键文件
 - 主站：`lib/game-ticket.ts`、`lib/internal-auth.ts`、`app/api/games/session/route.ts`、`app/api/games/session/[id]/ticket/route.ts`、`app/api/internal/game-result/route.ts`、`app/api/internal/beans/{balance,relief,settle}/route.ts`、`components/GameCard.tsx`、`components/MessageInput.tsx`（GAME_LIST 入口）
-- games：`server.ts`（事件 wiring）、`src/lib/{lock,rooms,main-api,ticket}.ts`（共享层）、`src/games/draw-guess/`（engine/store/protocol/words + components）、`src/games/doudizhu/`（cards/engine/protocol/store/beans/bot/ai-bot + components）、`src/games/spy/`（engine/store/protocol/words/ai-bot + components，谁是卧底）、`src/app/api/config/route.ts`（AI 配置）、`scripts/spy-e2e.ts`（正式 E2E）
+- games：`server.ts`（事件 wiring）、`src/lib/{lock,rooms,main-api,ticket}.ts`（共享层）、`src/games/draw-guess/`（engine/store/protocol/words + components）、`src/games/doudizhu/`（cards/engine/protocol/store/beans/bot/ai-bot + components）、`src/games/spy/`（engine/store/protocol/words/ai-bot + components，谁是卧底）、`src/app/api/config/route.ts`（AI 配置）、`scripts/spy-e2e.ts`（正式 E2E）、`src/components/{OfficeChrome,ThemeToggle}.tsx`（伪装外壳/老板键）、`src/lib/useTheme.ts`、`src/app/globals.css`（双主题 token）、`src/games/doudizhu/office.ts`（术语文典+编码）、`src/games/doudizhu/components/OfficeHand.tsx`（转置台账手牌）
 - 部署：`nginx.conf`（/games/ location）、三套 compose 的 games 服务、`scripts/build-offline-images.sh`（games.tar）
