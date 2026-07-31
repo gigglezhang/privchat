@@ -98,9 +98,10 @@ games/scripts/    # spy-e2e.ts 等正式 E2E 脚本（pnpm e2e:spy）
 - 状态机：`lobby → playing(describe 60s 轮流发言 / vote 60s / reveal 5s / guess 30s) → finished`；惰性 tick + 客户端 3s ping 驱动，与 ddz/画猜同源。vote 阶段隐藏票型（见上节脱敏）。
 - 多角色：`civilian/undercover/blank`，洗牌座位分配（房主 `spy:config` 配 1~2 卧底 + 白板开关）；平民词相同、卧底词相近。**白板无词**，被投出进 `guess` 子阶段，猜中平民词（normalizeGuess 比对）则白板单独获胜，猜错/超时按正常胜负继续。
 - 判胜：`U==0` 平民胜 / `U>=C+B` 卧底胜（屠边）；**连续平票 `tieStreak>=2` 强制结束**（可平局 `winner=null`，结算页显示"本局已结束"）。
-- 词库：`words.ts` ~30 对相近词对兜底；`genWordPairAI` LLM 生成，失败回退兜底。
+- 词源：**纯 LLM 生成**（`genWordPairAI`，含 1 次重试，校验词长 2~8 字/两词不同），无固定词库（`words.ts` 仅留 `normalizeGuess`）；生成失败（AI 未配置/超时/解析失败）throw `HandlerError` 拦截开局、游戏留在 lobby——spy 强依赖 AI 配置。
 - 坑：**bot guess 分支不校验 alive**（白板被投出 alive=false 但仍需猜词，scheduleBot/botActLocked 的 guess 分支只判 `gp?.bot`）。
 - AI 发言策略（decideDescribeAI）：不重复他人/自己的角度；与大家差异大则判断自己是卧底并伪装靠拢主流（reasoning 字段先推理）。decideVoteAI 找差异最大/最可疑者并警惕跟风伪装者。
+- **禁说原词规则**：发言不得含自己原词的任何字（`describeContainsOwnWord` 归一化子串匹配，白板豁免）。人类在 `handleDescribe` 拒绝（throw HandlerError，回合不消耗可改词重发，客户端 ack 错误展示+不清空输入框）；AI `decideDescribeAI` 生成后自检、含原词重试 1 次，仍违规则落回空串跳过兜底。
 
 ## 画布笔画协议（DrawCanvas）
 - 60ms `flush` 打包 chunk stroke；**chunk 尾点留作下一 chunk 种子点**闭合线段（"画快断线"根因）。pointerdown 重置、pointerup 清空种子。

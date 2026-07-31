@@ -1,5 +1,6 @@
 import type { SpyPlayer, SpyState, SpyWords } from "./protocol";
 import { MAX_SEATS, playerAtSeat } from "./protocol";
+import { normalizeGuess } from "./words";
 
 const BASE_URL = () => (process.env.SPY_AI_BASE_URL ?? process.env.DDZ_AI_BASE_URL ?? "").replace(/\/+$/, "");
 const API_KEY = () => process.env.SPY_AI_API_KEY ?? process.env.DDZ_AI_API_KEY ?? "";
@@ -103,33 +104,37 @@ function aliveText(state: SpyState, seat: number): string {
 
 export async function genWordPairAI(): Promise<SpyWords | null> {
   if (!configured()) return null;
-  return callTool(
-    [
-      { role: "system", content: "你是谁是卧底出题官，通过工具调用返回词对，不要输出其他内容。" },
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const pair = await callTool(
+      [
+        { role: "system", content: "你是谁是卧底出题官，通过工具调用返回词对，不要输出其他内容。" },
+        {
+          role: "user",
+          content:
+            "你是谁是卧底出题官，生成一对相近但不同的中文词（如 苹果/雪梨、地铁/公交），每词 2~6 字，两词长度尽量接近，不要生僻词、不要单字。请调用 word_pair 工具。",
+        },
+      ],
       {
-        role: "user",
-        content:
-          "你是谁是卧底出题官，生成一对相近但不同的中文词（如 苹果/梨、地铁/公交），两词长度尽量接近，不要生僻词。请调用 word_pair 工具。",
+        name: "word_pair",
+        description: "生成一对相近但不同的中文词，civilian 为平民词，undercover 为卧底词",
+        parameters: {
+          type: "object",
+          properties: { civilian: { type: "string" }, undercover: { type: "string" } },
+          required: ["civilian", "undercover"],
+        },
       },
-    ],
-    {
-      name: "word_pair",
-      description: "生成一对相近但不同的中文词，civilian 为平民词，undercover 为卧底词",
-      parameters: {
-        type: "object",
-        properties: { civilian: { type: "string" }, undercover: { type: "string" } },
-        required: ["civilian", "undercover"],
-      },
-    },
-    (args) => {
-      const a = args as { civilian?: unknown; undercover?: unknown };
-      if (typeof a.civilian !== "string" || typeof a.undercover !== "string") return null;
-      const c = a.civilian.trim();
-      const u = a.undercover.trim();
-      if (!c || !u || c === u || c.length > 8 || u.length > 8) return null;
-      return { civilian: c, undercover: u };
-    }
-  );
+      (args) => {
+        const a = args as { civilian?: unknown; undercover?: unknown };
+        if (typeof a.civilian !== "string" || typeof a.undercover !== "string") return null;
+        const c = a.civilian.trim();
+        const u = a.undercover.trim();
+        if (!c || !u || c === u || c.length < 2 || u.length < 2 || c.length > 8 || u.length > 8) return null;
+        return { civilian: c, undercover: u };
+      }
+    );
+    if (pair) return pair;
+  }
+  return null;
 }
 
 export async function decideDescribeAI(state: SpyState, seat: number): Promise<string | null> {
@@ -138,34 +143,38 @@ export async function decideDescribeAI(state: SpyState, seat: number): Promise<s
   if (!me) return null;
   const word = wordOf(state, me);
   const wordText = word ? `你的词：${word}` : "你是白板，没有词，要假装知道词并描述得模糊";
-  return callTool(
-    [
-      { role: "system", content: "你是谁是卧底高手AI，擅长推理与伪装。通过工具调用返回决策，不要输出其他内容。" },
-      {
-        role: "user",
-        content: `谁是卧底游戏。${wordText}（只有你自己知道自己的词）。\n${historyText(state)}\n\n策略:\n1. 不要重复别人或自己之前说过的描述角度，换一个新颖且合理的切入点。\n2. 若多数人的描述与你的词高度吻合，你大概率是平民，正常描述即可。\n3. 若大家的描述与你的词差异明显，你很可能是卧底——此时要伪装:往大家描述的共同特征方向靠拢，说得模糊圆滑；切勿直接说出你猜测的别人的词，也别暴露自己的词。\n4. 先在 reasoning 里简要分析局面(大家的特征/你是否可能是卧底/如何伪装)，再在 text 给出一句不超过30字的自然中文描述，像真人玩家，不能直接说出原词。\n请调用 describe 工具。`,
-      },
-    ],
-    {
-      name: "describe",
-      description: "谁是卧底发言:先内部推理再给出一句描述",
-      parameters: {
-        type: "object",
-        properties: {
-          reasoning: { type: "string", description: "内部分析:大家描述的特征、你的词是否吻合、你是否可能是卧底、本轮如何伪装或描述" },
-          text: { type: "string", description: "你这轮的描述，不超过30字，不直接说原词" },
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const text = await callTool(
+      [
+        { role: "system", content: "你是谁是卧底高手AI，擅长推理与伪装。通过工具调用返回决策，不要输出其他内容。" },
+        {
+          role: "user",
+          content: `谁是卧底游戏。${wordText}（只有你自己知道自己的词）。\n${historyText(state)}\n\n策略:\n1. 不要重复别人或自己之前说过的描述角度，换一个新颖且合理的切入点。\n2. 若多数人的描述与你的词高度吻合，你大概率是平民，正常描述即可。\n3. 若大家的描述与你的词差异明显，你很可能是卧底——此时要伪装:往大家描述的共同特征方向靠拢，说得模糊圆滑；切勿直接说出你猜测的别人的词，也别暴露自己的词。\n4. 先在 reasoning 里简要分析局面(大家的特征/你是否可能是卧底/如何伪装)，再在 text 给出一句不超过30字的自然中文描述，像真人玩家，严禁发言中包含原词的任何字。\n请调用 describe 工具。`,
         },
-        required: ["reasoning", "text"],
+      ],
+      {
+        name: "describe",
+        description: "谁是卧底发言:先内部推理再给出一句描述",
+        parameters: {
+          type: "object",
+          properties: {
+            reasoning: { type: "string", description: "内部分析:大家描述的特征、你的词是否吻合、你是否可能是卧底、本轮如何伪装或描述" },
+            text: { type: "string", description: "你这轮的描述，不超过30字，严禁包含原词的任何字" },
+          },
+          required: ["reasoning", "text"],
+        },
       },
-    },
-    (args) => {
-      const t = (args as { text?: unknown })?.text;
-      if (typeof t !== "string") return null;
-      const trimmed = t.trim();
-      if (!trimmed || trimmed.length > 100) return null;
-      return trimmed;
-    }
-  );
+      (args) => {
+        const t = (args as { text?: unknown })?.text;
+        if (typeof t !== "string") return null;
+        const trimmed = t.trim();
+        if (!trimmed || trimmed.length > 100) return null;
+        return trimmed;
+      }
+    );
+    if (text && (!word || !normalizeGuess(text).includes(normalizeGuess(word)))) return text;
+  }
+  return null;
 }
 
 export async function decideVoteAI(state: SpyState, seat: number): Promise<number | null> {

@@ -4,7 +4,7 @@ import { MAX_SEATS, playerAtSeat, sanitize, seatOf, seatedPlayers } from "./prot
 import { clearSeatedGame, deleteSpyState, loadSpyState, loadSeatedGame, saveSpyState, saveSeatedGame, withSpyLock } from "./store";
 import { reportToMain } from "@/lib/main-api";
 import { userRoom } from "@/lib/rooms";
-import { normalizeGuess, pickWordPair } from "./words";
+import { normalizeGuess } from "./words";
 import { aiConfigured, decideDescribeAI, decideGuessAI, decideVoteAI, genWordPairAI } from "./ai-bot";
 
 const MAX_BOTS = 9;
@@ -36,6 +36,13 @@ function wordOf(state: SpyState, p: SpyPlayer): string | null {
   if (p.role === "civilian") return state.words.civilian;
   if (p.role === "undercover") return state.words.undercover;
   return null;
+}
+
+function describeContainsOwnWord(state: SpyState, seat: number, text: string): boolean {
+  const p = playerAtSeat(state, seat);
+  const word = p ? wordOf(state, p) : null;
+  if (!word) return false;
+  return normalizeGuess(text).includes(normalizeGuess(word));
 }
 
 function firstAliveSeat(state: SpyState): number | null {
@@ -72,7 +79,9 @@ function allVoted(state: SpyState): boolean {
 }
 
 async function assignRolesLocked(io: Server, state: SpyState): Promise<void> {
-  state.words = (await genWordPairAI()) ?? pickWordPair();
+  const words = await genWordPairAI();
+  if (!words) throw new HandlerError("词库生成失败，请检查 AI 配置或重试");
+  state.words = words;
   const seated = seatedPlayers(state);
   const shuffled = [...seated];
   for (let i = shuffled.length - 1; i > 0; i--) {
@@ -611,6 +620,7 @@ export async function handleDescribe(
     const me = playerAtSeat(state, seat);
     if (!me || !me.alive) throw new HandlerError("你已出局");
     if (typeof text !== "string" || !text.trim() || text.trim().length > 100) throw new HandlerError("发言需在 100 字以内");
+    if (describeContainsOwnWord(state, seat, text)) throw new HandlerError("不能直接说出原词，请换个说法描述");
     applyDescribeLocked(io, state, seat, text.trim());
     await saveSpyState(state);
     broadcastState(io, state);
