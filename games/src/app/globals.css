@@ -1,26 +1,141 @@
 @import "tailwindcss";
 
+/*
+ * 双主题语义 token：
+ * :root            = 游戏主题（暗色 zinc + 紫红渐变）
+ * [data-theme=office] = 摸鱼伪装主题（飞书文档蓝，白底浅灰）
+ * 所有 @theme inline 暴露的工具类都引用 var()，切换 <html data-theme> 即时生效。
+ */
 :root {
   --background: #09090b;
   --foreground: #f4f4f5;
+
+  --app: #09090b;
+  --surface: #18181b;
+  --surface-2: #27272a;
+  --surface-3: #3f3f46;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+
+  --t1: #fafafa;
+  --t2: #d4d4d8;
+  --t3: #a1a1aa;
+  --t4: #71717a;
+
+  --brand: #d946ef;
+  --brand-strong: #c026d3;
+  --brand-soft: rgb(217 70 239 / 0.15);
+  --brand-text: #f0abfc;
+  --grad-from: #8b5cf6;
+  --grad-to: #d946ef;
+
+  --danger: #f87171;
+  --success: #34d399;
+  --gold: #fbbf24;
+  --info: #38bdf8;
+
+  --glow: rgb(217 70 239 / 0.4);
+  --scrollbar: rgb(255 255 255 / 0.15);
+  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+}
+
+[data-theme="office"] {
+  --background: #f5f6f7;
+  --foreground: #1f2329;
+
+  --app: #f5f6f7;
+  --surface: #ffffff;
+  --surface-2: #f0f1f2;
+  --surface-3: #e5e6e8;
+  --line: #dee0e3;
+  --line-strong: #c9cdd4;
+
+  --t1: #1f2329;
+  --t2: #51565d;
+  --t3: #646a73;
+  --t4: #8f959e;
+
+  --brand: #3370ff;
+  --brand-strong: #245bdb;
+  --brand-soft: rgb(51 112 255 / 0.1);
+  --brand-text: #245bdb;
+  --grad-from: #3370ff;
+  --grad-to: #4e83fd;
+
+  --danger: #d93636;
+  --success: #00a842;
+  --gold: #d97706;
+  --info: #0f8fe8;
+
+  --glow: rgb(51 112 255 / 0.25);
+  --scrollbar: rgb(31 35 41 / 0.15);
+  --font-ui: "Segoe UI", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-}
 
-@theme {
-  --color-brand-from: #8b5cf6;
-  --color-brand-to: #d946ef;
-  --color-brand-from-hover: #7c3aed;
-  --color-brand-to-hover: #c026d3;
+  --color-app: var(--app);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-t1: var(--t1);
+  --color-t2: var(--t2);
+  --color-t3: var(--t3);
+  --color-t4: var(--t4);
+
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-text: var(--brand-text);
+  --color-brand-from: var(--grad-from);
+  --color-brand-to: var(--grad-to);
+
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-gold: var(--gold);
+  --color-info: var(--info);
+
+  --shadow-glow: 0 0 12px var(--glow);
+  --shadow-glow-lg: 0 0 18px var(--glow);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", Roboto, sans-serif;
+  background: var(--app);
+  color: var(--t1);
+  font-family: var(--font-ui);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* 伪装外壳自身恒为视口高（独立类名，不吃下面的覆盖规则） */
+.office-shell {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* 办公态补全 html/body 高度链，散页与外壳内部的百分比高度才能解析 */
+[data-theme="office"] html,
+[data-theme="office"] body {
+  height: 100%;
+}
+
+/* 伪装外壳内部按容器高度撑满，覆盖视口高度类（未分层样式优先于 Tailwind 工具类层） */
+[data-theme="office"] .h-screen {
+  height: 100%;
+}
+[data-theme="office"] .min-h-screen {
+  min-height: 100%;
+}
+
+/* 办公主题下的表格网格底纹（伪装成电子表格） */
+.office-grid {
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: 28px 24px;
 }
 
 ::-webkit-scrollbar {
@@ -31,11 +146,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.15);
+  background: var(--scrollbar);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 0.3);
+  background: var(--scrollbar);
 }
 
 @keyframes fade-in-up {

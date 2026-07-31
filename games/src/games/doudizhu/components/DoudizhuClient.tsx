@@ -7,6 +7,7 @@ import { createSocket } from "@/lib/socket";
 import { sound } from "@/lib/sound";
 import type { Card, HandTypeName } from "@/games/doudizhu/cards";
 import type { ClientState } from "@/games/doudizhu/protocol";
+import OfficeChrome from "@/components/OfficeChrome";
 import DdzLobby from "./DdzLobby";
 import DdzTable from "./DdzTable";
 import DdzFinished from "./DdzFinished";
@@ -138,32 +139,43 @@ export default function DoudizhuClient({ ticket }: { ticket: string }) {
     };
   }, [ticket]);
 
+  let content: React.ReactNode;
   if (error) {
-    return (
+    content = (
       <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="text-sm text-red-400">{error}</p>
-        <button onClick={() => window.close()} className="text-sm text-zinc-400 underline">
+        <p className="text-sm text-danger">{error}</p>
+        <button onClick={() => window.close()} className="text-sm text-t3 underline">
           关闭页面
         </button>
       </main>
     );
-  }
-
-  if (!me || !state) {
-    return (
+  } else if (!me || !state) {
+    content = (
       <main className="flex min-h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-zinc-500" />
+        <Loader2 className="h-8 w-8 animate-spin text-t4" />
       </main>
+    );
+  } else {
+    content = (
+      <>
+        {state.status === "lobby" && <DdzLobby state={state} me={me} socket={socketRef} />}
+        {(state.status === "bidding" || state.status === "playing") && (
+          <DdzTable state={state} me={me} socket={socketRef} hand={hand} lastAction={lastAction} reactions={reactions} />
+        )}
+        {state.status === "finished" && <DdzFinished state={state} me={me} />}
+      </>
     );
   }
 
+  const balance =
+    me && state
+      ? (state.seats.find((s) => s?.userId === me.userId)?.balance ??
+        state.spectators.find((s) => s.userId === me.userId)?.balance)
+      : null;
+
   return (
-    <>
-      {state.status === "lobby" && <DdzLobby state={state} me={me} socket={socketRef} />}
-      {(state.status === "bidding" || state.status === "playing") && (
-        <DdzTable state={state} me={me} socket={socketRef} hand={hand} lastAction={lastAction} reactions={reactions} />
-      )}
-      {state.status === "finished" && <DdzFinished state={state} me={me} />}
-    </>
+    <OfficeChrome variant="sheet" status={balance != null ? `求和: ${balance.toLocaleString()}` : undefined}>
+      {content}
+    </OfficeChrome>
   );
 }

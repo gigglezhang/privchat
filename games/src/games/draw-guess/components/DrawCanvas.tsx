@@ -5,6 +5,7 @@ import { Eraser, Pen, Trash2 } from "lucide-react";
 import type { Stroke, StrokePoint } from "@/games/draw-guess/protocol";
 import { drawStroke } from "@/games/draw-guess/canvas-draw";
 import { cn } from "@/lib/cn";
+import { useTheme } from "@/lib/useTheme";
 
 const COLORS = ["#111827", "#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899"];
 const SIZES = [
@@ -34,6 +35,7 @@ export default function DrawCanvas({
   const [color, setColor] = useState(COLORS[0]);
   const [size, setSize] = useState(SIZES[1].v);
   const [eraser, setEraser] = useState(false);
+  const office = useTheme() === "office";
   const tool = useRef({ color: COLORS[0], size: SIZES[1].v });
   tool.current = { color: eraser ? "#ffffff" : color, size: eraser ? ERASER_SIZE : size };
 
@@ -147,7 +149,7 @@ export default function DrawCanvas({
       <div ref={wrapRef} className="relative min-h-0 flex-1">
         <canvas
           ref={canvasRef}
-          className={cn("absolute inset-0 rounded-xl", canDraw ? "cursor-crosshair touch-none" : "")}
+          className={cn("absolute inset-0 rounded-xl", canDraw ? "cursor-crosshair touch-none" : "", office && "border border-line")}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -157,7 +159,7 @@ export default function DrawCanvas({
 
       {canDraw && (
         <div className="flex flex-wrap items-center justify-center gap-2 pt-3">
-          <div className="flex items-center gap-1.5 rounded-xl bg-zinc-900 px-2 py-1.5">
+          <div className="flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2 py-1.5">
             {COLORS.map((c) => (
               <button
                 key={c}
@@ -167,14 +169,14 @@ export default function DrawCanvas({
                 }}
                 className={cn(
                   "h-6 w-6 rounded-full border-2 transition-transform hover:scale-110",
-                  !eraser && color === c ? "border-white scale-110" : "border-transparent"
+                  !eraser && color === c ? "border-t1 scale-110" : "border-transparent"
                 )}
                 style={{ backgroundColor: c }}
                 title={c}
               />
             ))}
           </div>
-          <div className="flex items-center gap-1 rounded-xl bg-zinc-900 px-2 py-1.5">
+          <div className="flex items-center gap-1 rounded-xl border border-line bg-surface px-2 py-1.5">
             {SIZES.map((s) => (
               <button
                 key={s.label}
@@ -184,7 +186,7 @@ export default function DrawCanvas({
                 }}
                 className={cn(
                   "rounded-lg px-2 py-1 text-xs transition-colors",
-                  !eraser && size === s.v ? "bg-zinc-700 text-white" : "text-zinc-400 hover:text-white"
+                  !eraser && size === s.v ? "bg-surface-3 text-t1" : "text-t3 hover:text-t1"
                 )}
               >
                 {s.label}
@@ -194,8 +196,10 @@ export default function DrawCanvas({
           <button
             onClick={() => setEraser((v) => !v)}
             className={cn(
-              "flex items-center gap-1 rounded-xl px-3 py-2 text-xs transition-colors",
-              eraser ? "bg-zinc-100 text-zinc-900" : "bg-zinc-900 text-zinc-400 hover:text-white"
+              "flex items-center gap-1 rounded-xl border px-3 py-2 text-xs transition-colors",
+              eraser
+                ? "border-brand/40 bg-brand-soft text-brand-text"
+                : "border-line bg-surface text-t3 hover:text-t1"
             )}
           >
             {eraser ? <Pen className="h-4 w-4" /> : <Eraser className="h-4 w-4" />}
@@ -203,7 +207,7 @@ export default function DrawCanvas({
           </button>
           <button
             onClick={clearAll}
-            className="flex items-center gap-1 rounded-xl bg-zinc-900 px-3 py-2 text-xs text-zinc-400 transition-colors hover:text-red-400"
+            className="flex items-center gap-1 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-t3 transition-colors hover:text-danger"
           >
             <Trash2 className="h-4 w-4" />
             清空

@@ -9,7 +9,7 @@ export default async function DrawGuessPage({
   if (!ticket) {
     return (
       <main className="flex min-h-screen items-center justify-center p-8">
-        <p className="text-sm text-zinc-400">缺少游戏票据，请从聊天中的游戏卡片进入。</p>
+        <p className="text-sm text-t3">缺少游戏票据，请从聊天中的游戏卡片进入。</p>
       </main>
     );
   }

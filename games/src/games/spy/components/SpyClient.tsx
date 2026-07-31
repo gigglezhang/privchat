@@ -6,6 +6,7 @@ import type { Socket } from "socket.io-client";
 import { createSocket } from "@/lib/socket";
 import { sound } from "@/lib/sound";
 import type { ClientState } from "@/games/spy/protocol";
+import OfficeChrome from "@/components/OfficeChrome";
 import SpyLobby from "./SpyLobby";
 import SpyRoom from "./SpyRoom";
 import SpyFinished from "./SpyFinished";
@@ -106,30 +107,31 @@ export default function SpyClient({ ticket }: { ticket: string }) {
     };
   }, [ticket]);
 
+  let content: React.ReactNode;
   if (error) {
-    return (
+    content = (
       <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="text-sm text-red-400">{error}</p>
-        <button onClick={() => window.close()} className="text-sm text-zinc-400 underline">
+        <p className="text-sm text-danger">{error}</p>
+        <button onClick={() => window.close()} className="text-sm text-t3 underline">
           关闭页面
         </button>
       </main>
     );
-  }
-
-  if (!me || !state) {
-    return (
+  } else if (!me || !state) {
+    content = (
       <main className="flex min-h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-zinc-500" />
+        <Loader2 className="h-8 w-8 animate-spin text-t4" />
       </main>
+    );
+  } else {
+    content = (
+      <>
+        {state.status === "lobby" && <SpyLobby state={state} me={me} socket={socketRef} />}
+        {state.status === "playing" && <SpyRoom state={state} me={me} socket={socketRef} myWord={myWord} reactions={reactions} />}
+        {state.status === "finished" && <SpyFinished state={state} me={me} />}
+      </>
     );
   }
 
-  return (
-    <>
-      {state.status === "lobby" && <SpyLobby state={state} me={me} socket={socketRef} />}
-      {state.status === "playing" && <SpyRoom state={state} me={me} socket={socketRef} myWord={myWord} reactions={reactions} />}
-      {state.status === "finished" && <SpyFinished state={state} me={me} />}
-    </>
-  );
+  return <OfficeChrome variant="vote">{content}</OfficeChrome>;
 }

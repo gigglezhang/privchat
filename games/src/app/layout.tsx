@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export const metadata: Metadata = {
   title: "小游戏",
@@ -8,8 +9,18 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
-      <body className="min-h-screen antialiased">{children}</body>
+    <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(localStorage.getItem("game-theme")==="office")document.documentElement.dataset.theme="office"}catch(e){}`,
+          }}
+        />
+      </head>
+      <body className="min-h-screen antialiased">
+        {children}
+        <ThemeToggle />
+      </body>
     </html>
   );
 }

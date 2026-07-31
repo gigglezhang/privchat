@@ -6,6 +6,7 @@ import { createSocket } from "@/lib/socket";
 import type { ClientState, GuessEvent, RoundSummaryEvent, Stroke } from "@/games/draw-guess/protocol";
 import type { Socket } from "socket.io-client";
 import { sound } from "@/lib/sound";
+import OfficeChrome from "@/components/OfficeChrome";
 import Lobby from "@/games/draw-guess/components/Lobby";
 import GameView, { type ReactionItem } from "@/games/draw-guess/components/GameView";
 import FinishedView from "@/games/draw-guess/components/FinishedView";
@@ -126,44 +127,41 @@ export default function DrawGuessClient({ ticket }: { ticket: string }) {
     };
   }, [ticket]);
 
+  let content: React.ReactNode;
   if (error) {
-    return (
+    content = (
       <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-8 text-center">
-        <p className="text-sm text-red-400">{error}</p>
-        <button onClick={() => window.close()} className="text-sm text-zinc-400 underline">
+        <p className="text-sm text-danger">{error}</p>
+        <button onClick={() => window.close()} className="text-sm text-t3 underline">
           关闭页面
         </button>
       </main>
     );
-  }
-
-  if (!me || !state) {
-    return (
+  } else if (!me || !state) {
+    content = (
       <main className="flex min-h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-zinc-500" />
+        <Loader2 className="h-8 w-8 animate-spin text-t4" />
       </main>
+    );
+  } else if (state.status === "lobby") {
+    content = <Lobby state={state} me={me} socket={socketRef} />;
+  } else if (state.status === "finished") {
+    content = <FinishedView state={state} me={me} />;
+  } else {
+    content = (
+      <GameView
+        state={state}
+        me={me}
+        socket={socketRef}
+        strokes={strokes}
+        onLocalStroke={(stroke) => setStrokes((prev) => [...prev, stroke])}
+        chat={chat}
+        roundPrivate={roundPrivate}
+        reactions={reactions}
+        lastRoundStrokes={lastRoundStrokes}
+      />
     );
   }
 
-  if (state.status === "lobby") {
-    return <Lobby state={state} me={me} socket={socketRef} />;
-  }
-
-  if (state.status === "finished") {
-    return <FinishedView state={state} me={me} />;
-  }
-
-  return (
-    <GameView
-      state={state}
-      me={me}
-      socket={socketRef}
-      strokes={strokes}
-      onLocalStroke={(stroke) => setStrokes((prev) => [...prev, stroke])}
-      chat={chat}
-      roundPrivate={roundPrivate}
-      reactions={reactions}
-      lastRoundStrokes={lastRoundStrokes}
-    />
-  );
+  return <OfficeChrome variant="board">{content}</OfficeChrome>;
 }

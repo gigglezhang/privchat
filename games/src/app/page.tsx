@@ -7,7 +7,7 @@ export default function Home() {
         <Gamepad2 className="h-9 w-9" />
       </span>
       <h1 className="text-xl font-semibold">小游戏</h1>
-      <p className="max-w-sm text-sm text-zinc-400">
+      <p className="max-w-sm text-sm text-t3">
         在聊天会话中点击输入框旁的游戏按钮发起「你画我猜」，然后从消息卡片加入游戏。
       </p>
     </main>
