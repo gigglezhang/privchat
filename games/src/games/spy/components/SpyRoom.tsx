@@ -114,9 +114,9 @@ export default function SpyRoom({
   const guesser = state.phase === "guess" && state.pendingGuessSeat !== null ? state.seats[state.pendingGuessSeat] : null;
 
   return (
-    <main className="relative flex min-h-screen flex-col items-center gap-4 p-4 md:p-6">
-      <div className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-xl animate-fade-in-up md:p-6">
-        <header className="mb-4 flex items-center justify-between gap-3">
+    <main className="relative flex h-screen flex-col items-center gap-4 overflow-hidden p-4 md:p-6">
+      <div className="flex min-h-0 w-full max-w-2xl flex-1 flex-col rounded-2xl border border-zinc-800 bg-zinc-900 p-4 shadow-xl animate-fade-in-up md:p-6">
+        <header className="mb-4 flex shrink-0 items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-lg font-bold">
             <Eye className="h-5 w-5 text-brand-to" />
             谁是卧底
@@ -132,7 +132,7 @@ export default function SpyRoom({
           </div>
         </header>
 
-        <div className="mb-4 rounded-xl border border-brand-to/30 bg-gradient-to-r from-brand-from/10 to-brand-to/10 p-3 text-center">
+        <div className="mb-4 shrink-0 rounded-xl border border-brand-to/30 bg-gradient-to-r from-brand-from/10 to-brand-to/10 p-3 text-center">
           {myWord === undefined ? (
             <p className="text-sm text-zinc-500">…</p>
           ) : myWord === null ? (
@@ -145,7 +145,7 @@ export default function SpyRoom({
         </div>
 
         {mySeat >= 0 && (
-          <div className="mb-4 flex justify-end">
+          <div className="mb-4 flex shrink-0 justify-end">
             <button
               onClick={() => emit("spy:trustee", { on: !meSeatInfo?.trustee })}
               disabled={busy}
@@ -161,7 +161,7 @@ export default function SpyRoom({
           </div>
         )}
 
-        <div className="mb-4 grid grid-cols-5 gap-2">
+        <div className="mb-4 grid shrink-0 grid-cols-5 gap-2">
           {state.seats.map((seat, i) => {
             if (!seat) return <div key={i} className="min-h-20 rounded-xl border border-dashed border-zinc-800 bg-zinc-800/10" />;
             const isTurn = state.phase === "describe" && state.turnSeat === i;
@@ -225,14 +225,14 @@ export default function SpyRoom({
         </div>
 
         {state.phase === "vote" && (
-          <p className="mb-3 text-center text-xs text-zinc-500">
+          <p className="mb-3 shrink-0 text-center text-xs text-zinc-500">
             {canVote ? "点击头像投票（不能投自己）" : iVoted ? "已投票，等待其他玩家…" : "等待投票…"}
             {" "}· {votedCount}/{aliveCount} 已投
           </p>
         )}
 
         {state.phase === "reveal" && (
-          <div className="mb-3 rounded-xl border border-zinc-800 bg-zinc-800/40 p-3 text-center animate-fade-in-up">
+          <div className="mb-3 shrink-0 rounded-xl border border-zinc-800 bg-zinc-800/40 p-3 text-center animate-fade-in-up">
             {eliminated ? (
               <p className="text-sm text-zinc-300">
                 <span className="font-medium text-red-300">{eliminated.name}</span> 被投出，
@@ -248,7 +248,7 @@ export default function SpyRoom({
         )}
 
         {state.phase === "guess" && (
-          <div className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 animate-fade-in-up">
+          <div className="mb-3 shrink-0 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 animate-fade-in-up">
             {isGuessing ? (
               <div>
                 <p className="mb-2 text-center text-sm text-amber-200">你被投出了！猜中平民词即可翻盘获胜</p>
@@ -282,9 +282,9 @@ export default function SpyRoom({
           </div>
         )}
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-3">
-          <p className="mb-2 text-xs text-zinc-500">本轮发言</p>
-          <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-800 bg-zinc-950/40 p-3">
+          <p className="mb-2 shrink-0 text-xs text-zinc-500">本轮发言</p>
+          <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
             {roundHistory.length === 0 && <p className="py-2 text-center text-xs text-zinc-600">还没有人发言</p>}
             {roundHistory.map((h, idx) => {
               const speaker = state.seats[h.seat];
@@ -299,7 +299,7 @@ export default function SpyRoom({
         </div>
 
         {myTurn ? (
-          <div className="mt-3">
+          <div className="mt-3 shrink-0">
             <div className="flex items-center gap-2">
               <input
                 value={text}
@@ -324,7 +324,7 @@ export default function SpyRoom({
           </div>
         ) : (
           state.phase === "describe" && (
-            <p className="mt-3 text-center text-xs text-zinc-500">
+            <p className="mt-3 shrink-0 text-center text-xs text-zinc-500">
               等待 {state.seats[state.turnSeat]?.name ?? "玩家"} 发言…
             </p>
           )

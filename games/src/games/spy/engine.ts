@@ -11,7 +11,7 @@ const MAX_BOTS = 9;
 const MIN_PLAYERS = 4;
 
 const DESCRIBE_MS = 60_000;
-const VOTE_MS = 30_000;
+const VOTE_MS = 60_000;
 const REVEAL_MS = 5_000;
 const GUESS_MS = 30_000;
 const MAX_TIE_STREAK = 2;

@@ -87,7 +87,7 @@ function wordOf(state: SpyState, p: SpyPlayer): string | null {
 function historyText(state: SpyState): string {
   const h = state.history ?? [];
   if (h.length === 0) return "公开发言史:（暂无发言）";
-  const lines = h.map((e) => `座位${e.seat}：${e.text || "（跳过）"}`);
+  const lines = h.map((e) => `第${e.round}轮 座位${e.seat}：${e.text || "（跳过）"}`);
   return `公开发言史:\n${lines.join("\n")}`;
 }
 
@@ -140,19 +140,22 @@ export async function decideDescribeAI(state: SpyState, seat: number): Promise<s
   const wordText = word ? `你的词：${word}` : "你是白板，没有词，要假装知道词并描述得模糊";
   return callTool(
     [
-      { role: "system", content: "你是谁是卧底玩家AI，通过工具调用返回决策，不要输出其他内容。" },
+      { role: "system", content: "你是谁是卧底高手AI，擅长推理与伪装。通过工具调用返回决策，不要输出其他内容。" },
       {
         role: "user",
-        content: `谁是卧底游戏。${wordText}。${historyText(state)}\n用一句不超过30字的中文描述你的词，不能直接说出原词，要模糊避免暴露。请调用 describe 工具给出描述。`,
+        content: `谁是卧底游戏。${wordText}（只有你自己知道自己的词）。\n${historyText(state)}\n\n策略:\n1. 不要重复别人或自己之前说过的描述角度，换一个新颖且合理的切入点。\n2. 若多数人的描述与你的词高度吻合，你大概率是平民，正常描述即可。\n3. 若大家的描述与你的词差异明显，你很可能是卧底——此时要伪装:往大家描述的共同特征方向靠拢，说得模糊圆滑；切勿直接说出你猜测的别人的词，也别暴露自己的词。\n4. 先在 reasoning 里简要分析局面(大家的特征/你是否可能是卧底/如何伪装)，再在 text 给出一句不超过30字的自然中文描述，像真人玩家，不能直接说出原词。\n请调用 describe 工具。`,
       },
     ],
     {
       name: "describe",
-      description: "用一句话描述你的词",
+      description: "谁是卧底发言:先内部推理再给出一句描述",
       parameters: {
         type: "object",
-        properties: { text: { type: "string" } },
-        required: ["text"],
+        properties: {
+          reasoning: { type: "string", description: "内部分析:大家描述的特征、你的词是否吻合、你是否可能是卧底、本轮如何伪装或描述" },
+          text: { type: "string", description: "你这轮的描述，不超过30字，不直接说原词" },
+        },
+        required: ["reasoning", "text"],
       },
     },
     (args) => {
@@ -171,19 +174,22 @@ export async function decideVoteAI(state: SpyState, seat: number): Promise<numbe
   if (!me) return null;
   return callTool(
     [
-      { role: "system", content: "你是谁是卧底玩家AI，通过工具调用返回决策，不要输出其他内容。" },
+      { role: "system", content: "你是谁是卧底高手AI，擅长从发言推理卧底。通过工具调用返回决策，不要输出其他内容。" },
       {
         role: "user",
-        content: `谁是卧底游戏。${historyText(state)}\n存活玩家:\n${aliveText(state, seat)}\n根据发言推理谁最可能是卧底，投出一个存活玩家座位号；无法判断可弃票(null)；不能投自己。请调用 vote 工具。`,
+        content: `谁是卧底游戏。${historyText(state)}\n存活玩家:\n${aliveText(state, seat)}\n\n策略:\n1. 对比每个人的描述与主流描述，找出描述与大家差异最大、最含糊可疑、最像卧底的人。\n2. 警惕伪装者:描述明显迎合主流、刻意跟风的人也可能是卧底。\n3. 先在 reasoning 里简要分析各玩家的可疑程度，再在 target 投出一个存活玩家座位号；无法判断可弃票(null)；不能投自己。\n请调用 vote 工具。`,
       },
     ],
     {
       name: "vote",
-      description: "投票选出疑似卧底的存活玩家座位号，弃票传 null",
+      description: "谁是卧底投票:先内部推理再投出疑似卧底的存活玩家，弃票传 null",
       parameters: {
         type: "object",
-        properties: { target: { type: ["number", "null"] } },
-        required: ["target"],
+        properties: {
+          reasoning: { type: "string", description: "内部分析:各玩家描述与主流的差异、可疑程度判断" },
+          target: { type: ["number", "null"], description: "投出的存活玩家座位号，弃票传 null" },
+        },
+        required: ["reasoning", "target"],
       },
     },
     (args) => {
