@@ -1,6 +1,7 @@
 import type { SpyPlayer, SpyState, SpyWords } from "./protocol";
 import { MAX_SEATS, playerAtSeat } from "./protocol";
 import { normalizeGuess } from "./words";
+import { loadRecentWords, pushRecentWord, recentWordKey } from "./store";
 
 const BASE_URL = () => (process.env.SPY_AI_BASE_URL ?? process.env.DDZ_AI_BASE_URL ?? "").replace(/\/+$/, "");
 const API_KEY = () => process.env.SPY_AI_API_KEY ?? process.env.DDZ_AI_API_KEY ?? "";
@@ -27,7 +28,8 @@ type ToolDef = { name: string; description: string; parameters: Record<string, u
 async function callTool<T>(
   messages: { role: "system" | "user"; content: string }[],
   tool: ToolDef,
-  parse: (args: unknown) => T | null
+  parse: (args: unknown) => T | null,
+  temperature = 0.3
 ): Promise<T | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -40,7 +42,7 @@ async function callTool<T>(
         messages,
         tools: [{ type: "function", function: tool }],
         tool_choice: { type: "function", function: { name: tool.name } },
-        temperature: 0.3,
+        temperature,
         ...(BASE_URL().includes("deepseek") ? { thinking: { type: "disabled" } } : {}),
       }),
       signal: ctrl.signal,
@@ -102,16 +104,42 @@ function aliveText(state: SpyState, seat: number): string {
   return lines.join("\n");
 }
 
+const WORD_THEMES = [
+  "水果",
+  "蔬菜",
+  "甜品或饮品",
+  "动物",
+  "昆虫",
+  "花卉或植物",
+  "交通工具",
+  "文具或办公用品",
+  "家具",
+  "家用电器",
+  "厨房用品",
+  "衣物或配饰",
+  "运动项目",
+  "乐器",
+  "天气或自然现象",
+  "地形或景观",
+  "职业",
+  "公共场所",
+  "节日或习俗",
+  "玩具",
+];
+
 export async function genWordPairAI(): Promise<SpyWords | null> {
   if (!configured()) return null;
+  const recent = await loadRecentWords();
+  const avoid = recent.length > 0 ? `\n以下词对最近已被使用，务必避开并换全新的：${recent.map((k) => k.replace("|", "/")).join("、")}。` : "";
+  let fallback: SpyWords | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
+    const theme = WORD_THEMES[Math.floor(Math.random() * WORD_THEMES.length)];
     const pair = await callTool(
       [
         { role: "system", content: "你是谁是卧底出题官，通过工具调用返回词对，不要输出其他内容。" },
         {
           role: "user",
-          content:
-            "你是谁是卧底出题官，生成一对相近但不同的中文词（如 苹果/雪梨、地铁/公交），每词 2~6 字，两词长度尽量接近，不要生僻词、不要单字。请调用 word_pair 工具。",
+          content: `你是谁是卧底出题官，生成一对相近但不同的中文词（如 苹果/雪梨、地铁/公交），主题围绕「${theme}」，每词 2~6 字，两词长度尽量接近，不要生僻词、不要单字，题材要多样化、不要总用同一对。${avoid}请调用 word_pair 工具。`,
         },
       ],
       {
@@ -130,9 +158,19 @@ export async function genWordPairAI(): Promise<SpyWords | null> {
         const u = a.undercover.trim();
         if (!c || !u || c === u || c.length < 2 || u.length < 2 || c.length > 8 || u.length > 8) return null;
         return { civilian: c, undercover: u };
-      }
+      },
+      1.0
     );
-    if (pair) return pair;
+    if (!pair) continue;
+    if (!recent.includes(recentWordKey(pair.civilian, pair.undercover))) {
+      await pushRecentWord(pair.civilian, pair.undercover);
+      return pair;
+    }
+    fallback = pair;
+  }
+  if (fallback) {
+    await pushRecentWord(fallback.civilian, fallback.undercover);
+    return fallback;
   }
   return null;
 }

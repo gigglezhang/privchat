@@ -51,3 +51,23 @@ export async function saveSeatedGame(uid: string, gameId: string): Promise<void>
 export async function clearSeatedGame(uid: string, gameId: string): Promise<void> {
   if ((await redis.get(seatedKey(uid))) === gameId) await redis.del(seatedKey(uid));
 }
+
+const RECENT_WORDS_KEY = "spy:recent-words";
+const RECENT_WORDS_MAX = 30;
+
+export const recentWordKey = (civilian: string, undercover: string): string => [civilian, undercover].sort().join("|");
+
+export async function loadRecentWords(): Promise<string[]> {
+  return redis.lrange(RECENT_WORDS_KEY, 0, RECENT_WORDS_MAX - 1);
+}
+
+export async function pushRecentWord(civilian: string, undercover: string): Promise<void> {
+  const key = recentWordKey(civilian, undercover);
+  await redis.lrem(RECENT_WORDS_KEY, 0, key);
+  await redis.lpush(RECENT_WORDS_KEY, key);
+  await redis.ltrim(RECENT_WORDS_KEY, 0, RECENT_WORDS_MAX - 1);
+}
+
+export async function clearRecentWords(): Promise<void> {
+  await redis.del(RECENT_WORDS_KEY);
+}
