@@ -139,8 +139,13 @@ async function main() {
   if (startAck.error) throw new Error(`start failed: ${startAck.error}`);
   console.log("game started");
 
+  const pingTimer = setInterval(() => {
+    for (const p of players) p.socket.emit("spy:ping", {});
+  }, 1000);
+
   const final = await finished;
   clearTimeout(timer);
+  clearInterval(pingTimer);
 
   console.log("finished, winner =", final.winner);
   if (final.status !== "finished") throw new Error("最终状态不是 finished");
