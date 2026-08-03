@@ -345,6 +345,8 @@ export type MutateResult<T> = { ok: true; value?: T } | { ok: false; error: stri
 
 const botTimers = new Map<string, { timer: NodeJS.Timeout; key: string }>();
 
+const botTimerSlot = (gameId: string, slot: string) => `${gameId}|${slot}`;
+
 async function botActLocked(io: Server, state: SpyState): Promise<void> {
   if (state.status !== "playing") return;
   if (state.phase === "guess") {
@@ -363,62 +365,68 @@ async function botActLocked(io: Server, state: SpyState): Promise<void> {
     applyDescribeLocked(io, state, seat, text ?? "");
     await saveSpyState(state);
     broadcastState(io, state);
-    return;
   }
-  if (state.phase === "vote") {
-    let bSeat: number | null = null;
-    for (let s = 0; s < MAX_SEATS; s++) {
-      const p = playerAtSeat(state, s);
-      if (p && p.alive && p.bot && state.votes[s] === undefined) {
-        bSeat = s;
-        break;
-      }
-    }
-    if (bSeat === null) return;
-    const target = await decideVoteAI(state, bSeat);
-    applyVoteLocked(io, state, bSeat, target ?? null);
-    await saveSpyState(state);
-    broadcastState(io, state);
-  }
+}
+
+async function botVoteAct(io: Server, gameId: string, seat: number): Promise<void> {
+  const snapshot = await loadSpyState(gameId);
+  if (!snapshot || snapshot.status !== "playing" || snapshot.phase !== "vote") return;
+  const p = playerAtSeat(snapshot, seat);
+  if (!p?.bot || !p.alive || snapshot.votes[seat] !== undefined) return;
+  const target = await decideVoteAI(snapshot, seat);
+  await mutateSpy(io, gameId, async (s) => {
+    if (s.status !== "playing" || s.phase !== "vote") return;
+    const sp = playerAtSeat(s, seat);
+    if (!sp?.bot || !sp.alive || s.votes[seat] !== undefined) return;
+    applyVoteLocked(io, s, seat, target ?? null);
+    await saveSpyState(s);
+    broadcastState(io, s);
+  });
 }
 
 function scheduleBot(io: Server, state: SpyState): void {
   const gameId = state.gameId;
-  let key: string | null = null;
+  const wanted = new Map<string, string>();
   if (state.status === "playing" && state.phase === "describe") {
     const p = playerAtSeat(state, state.turnSeat);
-    if (p?.bot && p.alive) key = `describe:${state.turnSeat}:${state.phaseEndsAt}`;
+    if (p?.bot && p.alive) wanted.set(`describe:${state.turnSeat}`, `describe:${state.turnSeat}:${state.phaseEndsAt}`);
   } else if (state.status === "playing" && state.phase === "vote") {
     for (let s = 0; s < MAX_SEATS; s++) {
       const p = playerAtSeat(state, s);
-      if (p && p.alive && p.bot && state.votes[s] === undefined) {
-        key = `vote:${s}:${state.phaseEndsAt}`;
-        break;
-      }
+      if (p && p.alive && p.bot && state.votes[s] === undefined) wanted.set(`vote:${s}`, `vote:${s}:${state.phaseEndsAt}`);
     }
   } else if (state.status === "playing" && state.phase === "guess") {
     const gSeat = state.pendingGuessSeat;
     const gp = gSeat !== null ? playerAtSeat(state, gSeat) : undefined;
-    if (gp?.bot) key = `guess:${gSeat}:${state.phaseEndsAt}`;
+    if (gp?.bot) wanted.set(`guess:${gSeat}`, `guess:${gSeat}:${state.phaseEndsAt}`);
   }
-  const existing = botTimers.get(gameId);
-  if (key === null) {
-    if (existing) {
-      clearTimeout(existing.timer);
-      botTimers.delete(gameId);
+
+  const prefix = `${gameId}|`;
+  for (const [mapKey, entry] of [...botTimers]) {
+    if (!mapKey.startsWith(prefix)) continue;
+    const slot = mapKey.slice(prefix.length);
+    if (wanted.get(slot) !== entry.key) {
+      clearTimeout(entry.timer);
+      botTimers.delete(mapKey);
     }
-    return;
   }
-  if (existing?.key === key) return;
-  if (existing) clearTimeout(existing.timer);
-  const delay = 800 + Math.floor(Math.random() * 1200);
-  const timer = setTimeout(() => {
-    botTimers.delete(gameId);
-    void mutateSpy(io, gameId, async (s) => {
-      await botActLocked(io, s);
-    }).catch((err) => console.error("[spy] bot act failed", gameId, err));
-  }, delay);
-  botTimers.set(gameId, { timer, key });
+
+  for (const [slot, key] of wanted) {
+    const mapKey = botTimerSlot(gameId, slot);
+    if (botTimers.has(mapKey)) continue;
+    const delay = 800 + Math.floor(Math.random() * 1200);
+    const timer = setTimeout(() => {
+      botTimers.delete(mapKey);
+      if (slot.startsWith("vote:")) {
+        void botVoteAct(io, gameId, Number(slot.slice(5))).catch((err) => console.error("[spy] bot vote failed", gameId, err));
+      } else {
+        void mutateSpy(io, gameId, async (s) => {
+          await botActLocked(io, s);
+        }).catch((err) => console.error("[spy] bot act failed", gameId, err));
+      }
+    }, delay);
+    botTimers.set(mapKey, { timer, key });
+  }
 }
 
 export async function mutateSpy<T>(
