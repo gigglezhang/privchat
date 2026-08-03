@@ -71,7 +71,8 @@ games/scripts/    # spy-e2e.ts 等正式 E2E 脚本（pnpm e2e:spy）
 - **视角隔离铁律（防作弊）**：AI prompt **只含"该玩家自己的信息（自己的手牌/自己的词）+ 公开信息（公开发言史/存活名单）"**，绝不含他人机密词、他人角色、state 机密全量；AI 不知自己阵营（卧底与平民所见相同），推理全基于公开发言，公平不开天眼。写新游戏 AI 先检查这条。
 - **reasoning 内部推理字段**：tool args 加 `reasoning` 参数引导思维链（先分析局面/判断是否卧底/如何伪装，再给动作），显著提升伪装与推理质量；**parse 只取动作字段（text/target），reasoning 不广播、不落库、不进 sanitize**，纯模型内部。
 - **降级铁律**：未配置/超时/HTTP 错/parse 失败一律返回 `null` → engine 侧兜底（spy：词对→硬编码词库、发言→空串跳过、投票→弃票；ddz：→简单人机）。`aiConfigured()=false` 时 `handleAddBot` **直接拒绝 ai 等级** + config route 返回 false + 客户端按钮置灰，不静默入座。
-- **scheduleBot 调度**：人机无 socket，`mutateX` 出口调 `scheduleBot` 挂定时器（0.8~2s 拟人随机延迟）回调锁内行动；**timer 带 `phase:seat:endsAt` key，同 key 不重排**（客户端 ping 重排会永远推迟 timer → 卡局，修过此 bug）。多 bot 串行：每次行动一个，状态变化触发下一次 scheduleBot。
+- **scheduleBot 调度**：人机无 socket，`mutateX` 出口调 `scheduleBot` 挂定时器（0.8~2s 拟人随机延迟）回调行动；**timer 带 `phase:seat:endsAt` key，同 key 不重排**（客户端 ping 重排会永远推迟 timer → 卡局，修过此 bug）。回合制行动（ddz 出牌/叫牌、spy 发言/猜词）串行：每次行动一个，状态变化触发下一次 scheduleBot。
+- **spy 投票并行（2026-08）**：vote 阶段 `scheduleBot` 给**每个**未投票 bot 各挂一个 timer（`botTimers` key 为 `gameId|vote:{seat}`，按 slot 多 entry + 扫 stale 清理）；回调走 `botVoteAct`：**锁外** `loadSpyState` 快照 → `decideVoteAI`（LLM 并发，投票 prompt 只含公开发言史，快照不失效）→ 再进 `mutateSpy` 锁内复验（phase/bot/alive/未投）后 `applyVoteLocked`。若 LLM 仍持锁内调用则并行 timer 会被锁串回去——改类似机制时切记 LLM 调用必须在锁外。
 - **托管复用 AI**：真人托管（trustee）也走同一套 AI 决策（tickLocked 内调 decideXAI），失败同样兜底。
 
 ## 机密信息分发与分阶段脱敏（跨游戏通用）
@@ -98,7 +99,7 @@ games/scripts/    # spy-e2e.ts 等正式 E2E 脚本（pnpm e2e:spy）
 - 状态机：`lobby → playing(describe 60s 轮流发言 / vote 60s / reveal 5s / guess 30s) → finished`；惰性 tick + 客户端 3s ping 驱动，与 ddz/画猜同源。vote 阶段隐藏票型（见上节脱敏）。
 - 多角色：`civilian/undercover/blank`，洗牌座位分配（房主 `spy:config` 配 1~2 卧底 + 白板开关）；平民词相同、卧底词相近。**白板无词**，被投出进 `guess` 子阶段，猜中平民词（normalizeGuess 比对）则白板单独获胜，猜错/超时按正常胜负继续。
 - 判胜：`U==0` 平民胜 / `U>=C+B` 卧底胜（屠边）；**连续平票 `tieStreak>=2` 强制结束**（可平局 `winner=null`，结算页显示"本局已结束"）。
-- 词源：**纯 LLM 生成**（`genWordPairAI`，含 1 次重试，校验词长 2~8 字/两词不同），无固定词库（`words.ts` 仅留 `normalizeGuess`）；生成失败（AI 未配置/超时/解析失败）throw `HandlerError` 拦截开局、游戏留在 lobby——spy 强依赖 AI 配置。
+- 词源：**纯 LLM 生成**（`genWordPairAI`，含 1 次重试，校验词长 2~8 字/两词不同），无固定词库（`words.ts` 仅留 `normalizeGuess`）；生成失败（AI 未配置/超时/解析失败）throw `HandlerError` 拦截开局、游戏留在 lobby——spy 强依赖 AI 配置。**词对多样性（2026-08，修「永远是咖啡/奶茶」）**：固定 prompt + temperature 0.3 + thinking disabled 时 DeepSeek 对同一输入确定性返回训练数据里最经典的词对；仅提 temperature 无效（实测 1.0 仍重复）。解法三合一：①`WORD_THEMES` ~20 个主题每次随机注入 prompt（主题不同 prompt 必不同）；②词对生成专用 temperature 1.0（`callTool` 加可选 temperature 参数，默认 0.3 不影响发言/投票）；③Redis `spy:recent-words` 记最近 30 组词对（store.ts `loadRecentWords/pushRecentWord/recentWordKey`，两词排序后 `a|b` 存储做顺序无关比较），prompt 要求避开 + 生成命中则重试，两次都撞车仍返回（重复可接受、开局失败不可接受）。
 - 坑：**bot guess 分支不校验 alive**（白板被投出 alive=false 但仍需猜词，scheduleBot/botActLocked 的 guess 分支只判 `gp?.bot`）。
 - AI 发言策略（decideDescribeAI）：不重复他人/自己的角度；与大家差异大则判断自己是卧底并伪装靠拢主流（reasoning 字段先推理）。decideVoteAI 找差异最大/最可疑者并警惕跟风伪装者。
 - **禁说原词规则**：发言不得含自己原词的任何字（`describeContainsOwnWord` 归一化子串匹配，白板豁免）。人类在 `handleDescribe` 拒绝（throw HandlerError，回合不消耗可改词重发，客户端 ack 错误展示+不清空输入框）；AI `decideDescribeAI` 生成后自检、含原词重试 1 次，仍违规则落回空串跳过兜底。
